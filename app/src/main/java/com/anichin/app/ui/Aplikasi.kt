@@ -1,6 +1,11 @@
 package com.anichin.app.ui
 
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -88,6 +92,15 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
             putar = it to episodeAwal
         }
     }
+    var fokusCari by remember { mutableStateOf(false) }
+    // Tombol Kembali: pemutar -> detail -> Beranda -> keluar.
+    BackHandler(putar != null || detail != null || tab != 0) {
+        when {
+            putar != null -> putar = null
+            detail != null -> detail = null
+            else -> tab = 0
+        }
+    }
     val daftar = katalog
     when {
         putar != null -> LayarPutar(putar!!.first, putar!!.second,
@@ -98,9 +111,9 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
             onPutar = { ep -> putar = detail!! to ep })
         else -> Scaffold(
             containerColor = Krem,
-            bottomBar = { NavigasiBawah(tab) { tab = it } },
+            bottomBar = { NavigasiBawah(tab) { fokusCari = false; tab = it } },
         ) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad)) {
+            Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                 when {
                     daftar == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         CircularProgressIndicator(color = Vermillion)
@@ -111,8 +124,8 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
                     }
                     tab == 0 -> LayarBeranda(daftar, onDetail = { detail = it },
                         onPutar = { j, ep -> putar = j to ep },
-                        onJelajah = { tab = 1 })
-                    tab == 1 -> LayarJelajah(daftar) { detail = it }
+                        onJelajah = { fokusCari = true; tab = 1 })
+                    tab == 1 -> LayarJelajah(daftar, fokusCari) { detail = it }
                     tab == 2 -> LayarJadwal(daftar) { detail = it }
                     tab == 3 -> LayarDaftarSaya(daftar, onDetail = { detail = it },
                         onPutar = { j, ep -> putar = j to ep })
@@ -125,18 +138,21 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
 
 @Composable
 private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Krem).padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().background(Putih).navigationBarsPadding()
+        .padding(horizontal = 8.dp, vertical = 8.dp)) {
         TAB.forEachIndexed { i, t ->
             val dipilih = i == aktif
             Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                .background(if (dipilih) Vermillion else Color.Transparent)
-                .clickable { onPilih(i) }.padding(vertical = 6.dp),
+                .clickable { onPilih(i) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(t.ikon, t.label, tint = if (dipilih) Putih else TintaLembut,
-                    modifier = Modifier.size(22.dp))
-                Text(t.label, fontSize = 10.sp,
-                    color = if (dipilih) Putih else TintaLembut,
+                Box(Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(50))
+                    .background(if (dipilih) Vermillion.copy(alpha = 0.12f) else Color.Transparent),
+                    Alignment.Center) {
+                    Icon(t.ikon, null, tint = if (dipilih) Vermillion else TintaLembut,
+                        modifier = Modifier.size(22.dp))
+                }
+                Text(t.label, fontSize = 11.sp,
+                    color = if (dipilih) Vermillion else TintaLembut,
                     fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Normal)
             }
         }
@@ -152,7 +168,9 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val terbaru = daftar.filter { "terbaru" in it.baris && it !in tren }
     val populer = daftar.filter { "populer" in it.baris && it !in tren }
     val film = daftar.filter { "film" in it.baris }
-    val hero = tren.firstOrNull() ?: daftar.firstOrNull()
+    // Banner diambil di luar Tren supaya judulnya tidak tampil dua kali.
+    val hero = daftar.firstOrNull { "tren" !in it.baris && it.banner.isNotBlank() }
+        ?: daftar.firstOrNull()
     val lanjut = remember { Simpanan.progres(ctx) }
     val jam = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"
@@ -204,21 +222,6 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
             }
             Spacer(Modifier.height(24.dp))
         }
-        fun baris(judul: String, isi: List<Judul>, peringkat: Boolean = false) {
-            if (isi.isEmpty()) return
-            item { JudulBagian(judul); Spacer(Modifier.height(12.dp)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(isi, key = { _, j -> j.id }) { i, j ->
-                        KartuPoster(j, peringkat = if (peringkat) i + 1 else 0) { onDetail(j) }
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-        baris("Sedang Tren", tren, peringkat = true)
-        baris("Donghua", donghua)
         if (lanjut.isNotEmpty()) {
             item { JudulBagian("Lanjutkan Menonton"); Spacer(Modifier.height(12.dp)) }
             item {
@@ -236,6 +239,22 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                 Spacer(Modifier.height(24.dp))
             }
         }
+        fun baris(judul: String, semua: List<Judul>, peringkat: Boolean = false) {
+            val isi = semua.filter { it.id != hero?.id }
+            if (isi.isEmpty()) return
+            item { JudulBagian(judul); Spacer(Modifier.height(12.dp)) }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(isi, key = { _, j -> j.id }) { i, j ->
+                        KartuPoster(j, peringkat = if (peringkat) i + 1 else 0) { onDetail(j) }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+        baris("Sedang Tren", tren, peringkat = true)
+        baris("Donghua", donghua)
         baris("Rilis Terbaru", terbaru)
         baris("Populer", populer)
         baris("Film", film)

@@ -1,5 +1,12 @@
 package com.anichin.app.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.SkipNext
+import com.anichin.app.CekEpisode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -72,16 +79,11 @@ private fun Kepala(teks: String) {
 }
 
 @Composable
-fun LayarJelajah(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
+fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> Unit) {
+    val fokus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (fokusCari) fokus.requestFocus() }
     var cari by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("Semua") }
-    var hasilJauh by remember { mutableStateOf<List<Judul>?>(null) }
-    var memuat by remember { mutableStateOf(false) }
-    LaunchedEffect(cari) {
-        if (cari.trim().length < 3) { hasilJauh = null; return@LaunchedEffect }
-        delay(500); memuat = true
-        hasilJauh = Sumber.cari(cari.trim()); memuat = false
-    }
     val genreSemua = listOf("Semua") + daftar.flatMap { it.genre }.distinct()
         .sorted().take(14)
     val lokal = daftar.filter {
@@ -92,7 +94,7 @@ fun LayarJelajah(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
     val tampil = lokal
     Column(Modifier.fillMaxSize()) {
         Kepala("Jelajah")
-        OutlinedTextField(cari, { cari = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        OutlinedTextField(cari, { cari = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).focusRequester(fokus),
             placeholder = { Text("Cari anime atau donghua…") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             singleLine = true, shape = RoundedCornerShape(16.dp),
@@ -115,64 +117,12 @@ fun LayarJelajah(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        if (memuat) Box(Modifier.fillMaxWidth(), Alignment.Center) {
-            CircularProgressIndicator(color = Vermillion, modifier = Modifier.size(22.dp))
-        }
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(tampil, key = { it.id }) { j ->
                 KartuPoster(j, lebar = 110) { onDetail(j) }
-            }
-        }
-    }
-}
-
-@Composable
-fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
-    val hari = listOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
-    var dipilih by remember { mutableIntStateOf(0) }
-    // Jadwal rilis mingguan dari katalog siap, dibagi merata per hari.
-    val tayang = daftar.filter { "terbaru" in it.baris || "tren" in it.baris }
-        .distinctBy { it.id }
-    val isi = tayang.filterIndexed { i, _ -> i % 7 == dipilih }
-    Column(Modifier.fillMaxSize()) {
-        Kepala("Jadwal")
-        androidx.compose.foundation.lazy.LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(hari.indices.toList()) { i ->
-                val aktif = i == dipilih
-                Box(Modifier.clip(RoundedCornerShape(50))
-                    .background(if (aktif) Vermillion else Putih)
-                    .clickable { dipilih = i }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(hari[i], fontSize = 13.sp, color = if (aktif) Putih else Tinta,
-                        fontWeight = if (aktif) FontWeight.Bold else FontWeight.Normal)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(isi, key = { it.id }) { j ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Putih)
-                    .clickable { onDetail(j) }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(j.poster, j.judul,
-                        Modifier.size(width = 52.dp, height = 74.dp)
-                            .clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
-                    Spacer(Modifier.size(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(j.judul, style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold)
-                        Text(listOfNotNull(j.genre.firstOrNull()?.let { labelGenre(it) },
-                            j.episode.takeIf { it > 0 }?.let { "$it episode" })
-                            .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = TintaLembut)
-                    }
-                    Text("19.00", color = Vermillion, fontWeight = FontWeight.Bold)
-                }
             }
         }
     }
@@ -253,9 +203,15 @@ private fun Kosong(teks: String) {
 @Composable
 fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
     val ctx = LocalContext.current
-    var notif by remember { mutableStateOf(Simpanan.pengaturan(ctx, "notif")) }
     var otomatis by remember { mutableStateOf(Simpanan.pengaturan(ctx, "otomatis")) }
+    var notif by remember { mutableStateOf(Simpanan.pengaturan(ctx, "notif", false)) }
     var lewati by remember { mutableStateOf(Simpanan.pengaturan(ctx, "lewati", false)) }
+    fun aturNotif(nilai: Boolean) {
+        notif = nilai; Simpanan.ubahPengaturan(ctx, "notif", nilai); CekEpisode.atur(ctx, nilai)
+    }
+    val izin = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        aturNotif(it)
+    }
     val favorit = remember { Simpanan.favorit(ctx).size }
     val ditonton = remember { Simpanan.progres(ctx).size }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -278,13 +234,14 @@ fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
             Column(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(20.dp))
                 .background(Putih).padding(vertical = 6.dp)) {
                 BarisSaklar(Icons.Filled.Notifications, "Notifikasi episode baru", notif) {
-                    notif = it; Simpanan.ubahPengaturan(ctx, "notif", it)
+                    if (it && Build.VERSION.SDK_INT >= 33) izin.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else aturNotif(it)
+                }
+                BarisSaklar(Icons.Filled.SkipNext, "Lewati pembuka otomatis", lewati) {
+                    lewati = it; Simpanan.ubahPengaturan(ctx, "lewati", it)
                 }
                 BarisSaklar(Icons.Filled.PlayArrow, "Putar otomatis episode berikutnya", otomatis) {
                     otomatis = it; Simpanan.ubahPengaturan(ctx, "otomatis", it)
-                }
-                BarisSaklar(Icons.Filled.SkipNext, "Lewati pembuka", lewati) {
-                    lewati = it; Simpanan.ubahPengaturan(ctx, "lewati", it)
                 }
             }
             Spacer(Modifier.height(20.dp))

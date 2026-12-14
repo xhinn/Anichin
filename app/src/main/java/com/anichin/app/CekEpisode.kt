@@ -1,0 +1,57 @@
+package com.anichin.app
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.work.*
+import com.anichin.app.data.Katalog
+import com.anichin.app.data.Simpanan
+import java.util.concurrent.TimeUnit
+
+/** Cek berkala: episode bersub Indonesia baru untuk judul di Daftar Saya. */
+class CekEpisode(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        val katalog = Katalog.muat(ctx)
+        if (katalog.isEmpty()) return Result.retry()
+        val catatan = ctx.getSharedPreferences("episode_dikenal", Context.MODE_PRIVATE)
+        val favorit = Simpanan.favorit(ctx)
+        val nm = NotificationManagerCompat.from(ctx)
+        nm.createNotificationChannel(
+            NotificationChannel("episode", "Episode baru", NotificationManager.IMPORTANCE_DEFAULT))
+        katalog.filter { it.id in favorit }.forEach { j ->
+            val kini = j.subEpisode.maxOrNull() ?: return@forEach
+            val lama = catatan.getInt(j.id.toString(), 0)
+            if (lama in 1 until kini && nm.areNotificationsEnabled()) {
+                val buka = Intent(ctx, MainActivity::class.java)
+                    .putExtra("bukaId", j.id).putExtra("episode", kini)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                val pi = PendingIntent.getActivity(ctx, j.id, buka,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                try {
+                    nm.notify(j.id, NotificationCompat.Builder(ctx, "episode")
+                        .setSmallIcon(android.R.drawable.ic_media_play)
+                        .setContentTitle(j.judul).setContentText("Episode $kini sudah tersedia")
+                        .setContentIntent(pi).setAutoCancel(true).build())
+                } catch (_: SecurityException) { }
+            }
+            catatan.edit().putInt(j.id.toString(), kini).apply()
+        }
+        return Result.success()
+    }
+
+    companion object {
+        fun atur(ctx: Context, aktif: Boolean) {
+            val wm = WorkManager.getInstance(ctx)
+            if (!aktif) { wm.cancelUniqueWork("cek-episode"); return }
+            val syarat = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            wm.enqueueUniquePeriodicWork("cek-episode", ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<CekEpisode>(6, TimeUnit.HOURS)
+                    .setConstraints(syarat).build())
+        }
+    }
+}

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,8 +42,6 @@ fun LogoAnichin(ukuran: Int = 36) {
         contentAlignment = Alignment.Center) {
         Text("A", color = Putih, fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold, fontSize = (ukuran * 0.55).sp)
-        Icon(Icons.Filled.PlayArrow, null, tint = Putih,
-            modifier = Modifier.size((ukuran * 0.34).dp).align(Alignment.Center))
     }
 }
 
@@ -82,8 +79,8 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132, onKlik: () -
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(judul.judul, style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(judul.judul, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 17.sp),
+            fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val meta = listOfNotNull(
             judul.tahun.takeIf { it > 0 }?.toString(),
             judul.genre.firstOrNull()?.let { labelGenre(it) },

@@ -1,5 +1,8 @@
 package com.anichin.app.pemutar
 
+import androidx.activity.compose.BackHandler
+import com.anichin.app.data.AniList
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -127,6 +130,16 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var posisi by remember { mutableLongStateOf(0L) }
     var durasi by remember { mutableLongStateOf(0L) }
     var layarPenuh by remember { mutableStateOf(false) }
+    var pembuka by remember(judul.id, episode) { mutableStateOf<LongRange?>(null) }
+    var sudahLewati by remember(judul.id, episode) { mutableStateOf(false) }
+    LaunchedEffect(judul.id, episode, durasi > 0) {
+        if (durasi > 0) pembuka = AniList.pembuka(judul.id, episode, durasi)
+    }
+    // Saat layar penuh, Kembali hanya keluar dari layar penuh.
+    BackHandler(layarPenuh) {
+        layarPenuh = false
+        ctx.cariActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
     var batasDiangkat by remember { mutableStateOf(false) }
@@ -388,6 +401,15 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 Subtitel.cuePada(cues, posisi)?.let { cue ->
                     SubOverlay(cue.teks, layarPenuh, Modifier.align(Alignment.BottomCenter))
                 }
+            pembuka?.takeIf { posisi in it.first until it.last }?.let { r ->
+                if (!sudahLewati && Simpanan.pengaturan(ctx, "lewati", false)) LaunchedEffect(r) {
+                    sudahLewati = true; player.seekTo(r.last)
+                }
+                Text("Lewati pembuka", Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = 56.dp).clip(RoundedCornerShape(50))
+                    .background(Vermillion).clickable { player.seekTo(r.last) }
+                    .padding(16.dp, 9.dp), color = Color.White)
+            }
             // Bar bawah kompak satu baris (waktu-seek-berikutnya) supaya
             // sub duduk rapi di atasnya, tidak menimpa seek bar.
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
