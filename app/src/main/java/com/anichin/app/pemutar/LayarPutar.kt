@@ -280,7 +280,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             Spacer(Modifier.height(16.dp))
             Text("Episode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            val eps = (1..judul.jumlahEpisode).toList()
+            val eps = judul.episodeTampil
             LazyVerticalGrid(GridCells.Fixed(5),
                 Modifier.height(((eps.size + 4) / 5 * 62).dp.coerceAtMost(360.dp)),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

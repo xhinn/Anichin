@@ -51,9 +51,10 @@ object Katalog {
                 status = o.optString("status"), format = o.optString("format"),
                 sinopsis = o.optString("sinopsis"),
                 baris = o.optJSONArray("baris")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
+                subEpisode = o.optJSONArray("subEpisode")?.let { g -> List(g.length()) { g.optInt(it) } } ?: emptyList(),
             )
         }
-        hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() }
+        hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() && it.subEpisode.isNotEmpty() }
             .distinctBy { it.id }
     }
 

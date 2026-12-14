@@ -88,8 +88,8 @@ fun LayarJelajah(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         (genre == "Semua" || genre in it.genre) &&
             (cari.isBlank() || it.judul.contains(cari, true) || it.romaji.contains(cari, true))
     }
-    val tampil = if (cari.trim().length >= 3 && hasilJauh != null)
-        (lokal + hasilJauh!!).distinctBy { it.id } else lokal
+    // Hanya judul bersub Indonesia yang tampil.
+    val tampil = lokal
     Column(Modifier.fillMaxSize()) {
         Kepala("Jelajah")
         OutlinedTextField(cari, { cari = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),

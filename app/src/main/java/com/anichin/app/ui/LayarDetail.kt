@@ -127,7 +127,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
             Spacer(Modifier.height(22.dp))
             JudulBagian("Episode", Modifier.padding(horizontal = 0.dp))
             Spacer(Modifier.height(12.dp))
-            val eps = (1..judul.jumlahEpisode).toList()
+            val eps = judul.episodeTampil
             LazyVerticalGrid(GridCells.Fixed(5), Modifier.height(
                 ((eps.size + 4) / 5 * 62).dp.coerceAtMost(420.dp)),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

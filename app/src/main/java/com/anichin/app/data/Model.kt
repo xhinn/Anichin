@@ -14,8 +14,11 @@ data class Judul(
     val format: String = "",
     val sinopsis: String = "",
     val baris: List<String> = emptyList(),
+    val subEpisode: List<Int> = emptyList(),
 ) {
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
+    // Hanya episode bersub Indonesia yang tampil.
+    val episodeTampil: List<Int> get() = subEpisode.ifEmpty { listOf(1) }
 }
 
 data class SubBerkas(val lang: String, val url: String)
