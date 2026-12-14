@@ -14,8 +14,12 @@ object Katalog {
     const val PAGES = "https://anichin-23w.pages.dev"
     @Volatile var basisSumber = "https://tsukuyomi.tv"
     val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .dispatcher(okhttp3.Dispatcher().apply {
+            // Validasi calon paralel tidak boleh antre di batas bawaan OkHttp.
+            maxRequests = 64; maxRequestsPerHost = 16
+        })
         .build()
 
     suspend fun muat(ctx: Context): List<Judul> = withContext(Dispatchers.IO) {

@@ -30,6 +30,11 @@ data class Calon(
     val tinggi: Int = 0,
     val subs: List<SubBerkas> = emptyList(),
     val dub: Boolean = false,
+    // Header wajib dari penyedia (Referer + Origin dll). Tanpa Origin,
+    // stream icarus menjawab 403 (penyebab AoT gagal di 4G).
+    val headers: Map<String, String> = emptyMap(),
+    // Waktu validasi master+segmen pertama di jaringan HP; tercepat dulu.
+    val cepatMs: Long = Long.MAX_VALUE,
 )
 
 fun labelGenre(g: String): String = when (g) {

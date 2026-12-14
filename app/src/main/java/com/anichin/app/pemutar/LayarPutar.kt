@@ -128,6 +128,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
     var batasDiangkat by remember { mutableStateOf(false) }
+    var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var sudahCariUlang by remember { mutableStateOf(false) }
     val pemilih = remember {
         DefaultTrackSelector(ctx).apply {
             parameters = buildUponParameters()
@@ -163,9 +165,11 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         if (pilihanSub == "off") subs.clear()
         val item = MediaItem.Builder().setUri(c.url)
             .setSubtitleConfigurations(subs).build()
+        // Semua header penyedia ikut (Referer + Origin); tanpa Origin
+        // sebagian host segmen menjawab 403 walau master lolos.
         val pabrik = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0")
-            .setDefaultRequestProperties(mapOf("Referer" to c.referer))
+            .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
         pemilih.parameters = pemilih.buildUponParameters()
@@ -178,13 +182,43 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     }
 
     fun gantiCalon(berikutnya: Int) {
-        if (berikutnya >= calon.size) { gagal = true; memuat = false; return }
-        indeks = berikutnya
-        siapkan(calon[berikutnya], posisi)
+        calon.getOrNull(indeks)?.let { c ->
+            runCatching { java.net.URI(c.url).host }.getOrNull()
+                ?.let { hostMati = hostMati + it }
+        }
+        if (berikutnya < calon.size) {
+            indeks = berikutnya
+            siapkan(calon[berikutnya], posisi)
+            return
+        }
+        // Calon habis: cari ulang segar tanpa host yang terbukti mati,
+        // jangan langsung menyerah (pola aplikasi serupa).
+        if (!sudahCariUlang) {
+            sudahCariUlang = true; memuat = true
+            scope.launch {
+                val baru = Sumber.calon(judul.id, episode,
+                    kecualiHost = hostMati, paksaSegar = true)
+                memuat = false
+                if (baru.isEmpty()) gagal = true
+                else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
+            }
+        } else { gagal = true; memuat = false }
+    }
+
+    fun cobaLagi() {
+        gagal = false; memuat = true; sudahCariUlang = false
+        scope.launch {
+            val baru = Sumber.calon(judul.id, episode,
+                kecualiHost = hostMati, paksaSegar = true)
+            memuat = false
+            if (baru.isEmpty()) gagal = true
+            else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
+        }
     }
 
     LaunchedEffect(judul.id, episode) {
         memuat = true; gagal = false; indeks = 0; posisi = 0
+        hostMati = emptySet(); sudahCariUlang = false; bingkai = false
         subId = Katalog.subIndonesia(judul.id, episode)
         pilihanSub = if (subId != null) "id" else "en"
         calon = Sumber.calon(judul.id, episode)
@@ -252,10 +286,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             durasi = player.duration.coerceAtLeast(0)
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
-            // 10 detik tanpa frame: ganti host.
-            if (!bingkai && calon.isNotEmpty() && !gagal) {
+            // 6 detik tanpa frame: ganti host, jangan menunggu lama.
+            if (!bingkai && calon.isNotEmpty() && !gagal && !memuat) {
                 macetSejak += 500
-                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1) }
+                if (macetSejak >= 6000) { macetSejak = 0; gantiCalon(indeks + 1) }
             } else macetSejak = 0
         }
     }
@@ -280,9 +314,15 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 }
             if (gagal) Column(Modifier.align(Alignment.Center).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Episode ini belum bisa diputar.", color = Putih, fontWeight = FontWeight.Bold)
-                Text("Coba episode lain atau kembali lagi nanti.", color = Color(0xFFCCCCCC),
-                    fontSize = 13.sp)
+                Text("Sambungan lagi kurang bagus.", color = Putih, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Ketuk coba lagi, kami carikan jalur lain.", color = Color(0xFFCCCCCC),
+                    fontSize = 13.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Putih)
+                    .clickable { cobaLagi() }.padding(horizontal = 22.dp, vertical = 10.dp)) {
+                    Text("Coba lagi", color = Tinta, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
             }
             // Kontrol
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp),
@@ -298,7 +338,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 }
             }
-            Row(Modifier.align(Alignment.Center),
+            if (!gagal) Row(Modifier.align(Alignment.Center),
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Lingkaran(Icons.Filled.Replay10, 48) { player.seekTo((posisi - 10000).coerceAtLeast(0)) }

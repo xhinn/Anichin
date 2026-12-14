@@ -84,8 +84,13 @@ class UjiPutarTest {
         Log.i("UjiPutar", "naruto cues=${cues.size} cue154=${cue154?.teks}")
         assertTrue("cue Naruto kosong", cues.size > 100)
         assertTrue("cue 2:34 tidak ada", cue154 != null)
+        // Attack on Titan S3 Part 2 ep1: gagal di 4G pengguna, wajib lolos di sini.
+        val subAoT = runBlocking { Katalog.subIndonesia(38524, 1) }
+        Log.i("UjiPutar", "subAoT=$subAoT")
+        assertTrue("sub Indonesia AoT belum ada", subAoT != null)
         ActivityScenario.launch(MainActivity::class.java).use { sk ->
             sk.onActivity { aktivitas = it }
+            putar(ctx, 38524, 1, subAoT, aktivitas)
             putar(ctx, 1735, 1, subNaruto, aktivitas, lompatKe = 154_000)
             putar(ctx, 34572, 1, subId, aktivitas)
             val kedua = katalog.first { "tren" in it.baris && it.id != 34572 }
@@ -152,7 +157,7 @@ class UjiPutarTest {
         val t0 = System.currentTimeMillis()
         val calon = runBlocking { Sumber.calon(id, episode) }
         Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
-        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }}")
+        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
         var berhasil = false
         for (c in calon.take(4)) {
@@ -184,7 +189,8 @@ class UjiPutarTest {
                 val item = MediaItem.Builder().setUri(c.url)
                     .setSubtitleConfigurations(subs).build()
                 val pabrik = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0")
-                    .setDefaultRequestProperties(mapOf("Referer" to c.referer))
+                    .setDefaultRequestProperties(
+                        c.headers.ifEmpty { mapOf("Referer" to c.referer) })
                 player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), lompatKe)
                 player.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { frame.set(true) }

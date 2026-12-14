@@ -3,7 +3,8 @@ package com.anichin.app.data
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -48,8 +49,12 @@ object Sumber {
     private fun siapkan() {
         if (csrf != null && kunci != null) return
         val basis = Katalog.basisSumber
-        csrf = JSONObject(ambilTeks("$basis/api/csrf")).optString("token")
-        val pk = JSONObject(ambilTeks("$basis/api/.ek")).optString("pk")
+        // csrf + kunci publik diambil paralel: hemat satu putaran jaringan di 4G.
+        val fCsrf = java.util.concurrent.CompletableFuture.supplyAsync {
+            JSONObject(ambilTeks("$basis/api/csrf")).optString("token") }
+        val fPk = java.util.concurrent.CompletableFuture.supplyAsync {
+            JSONObject(ambilTeks("$basis/api/.ek")).optString("pk") }
+        csrf = fCsrf.get(); val pk = fPk.get()
         val pub = KeyFactory.getInstance("RSA")
             .generatePublic(X509EncodedKeySpec(Base64.decode(pk, Base64.DEFAULT)))
         val gen = KeyGenerator.getInstance("AES"); gen.init(256)
@@ -100,10 +105,17 @@ object Sumber {
         }.filter { it.url.isNotBlank() }
     }
 
-    /** Semua calon untuk satu episode, sudah divalidasi dan diurutkan terbaik dulu. */
-    suspend fun calon(id: Int, episode: Int): List<Calon> = withContext(Dispatchers.IO) {
+    /**
+     * Calon tercepat untuk satu episode, tanpa menunggu semua calon selesai:
+     * validasi paralel master+segmen pertama di jaringan HP, begitu 4 calon
+     * lolos (atau batas 3,5 detik) langsung kembali, tercepat di depan.
+     * Host di [kecualiHost] (sudah terbukti mati) tidak dicoba lagi.
+     */
+    suspend fun calon(id: Int, episode: Int,
+                      kecualiHost: Set<String> = emptySet(),
+                      paksaSegar: Boolean = false): List<Calon> = withContext(Dispatchers.IO) {
         val kunciCache = "$id/$episode"
-        synchronized(cacheCalon) {
+        if (!paksaSegar && kecualiHost.isEmpty()) synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
                 ?.let { return@withContext it.second }
         }
@@ -126,35 +138,97 @@ object Sumber {
                     val st = streams.getJSONObject(j)
                     val url = st.optString("url")
                     if (!url.contains(".m3u8")) continue
-                    val ref = st.optJSONObject("headers")?.optString("Referer")
-                        ?.takeIf { it.isNotBlank() } ?: (Katalog.basisSumber + "/")
-                    mentah += Calon(url, ref, if (dub) "Dub" else "Sub", subs = subs, dub = dub)
+                    if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) continue
+                    // Semua header penyedia wajib ikut (Referer + Origin);
+                    // membuang Origin membuat sebagian host menjawab 403.
+                    val headers = mutableMapOf<String, String>()
+                    st.optJSONObject("headers")?.let { h ->
+                        h.keys().forEach { k -> h.optString(k).takeIf { it.isNotBlank() }
+                            ?.let { headers[k] = it } }
+                    }
+                    val ref = headers["Referer"] ?: (Katalog.basisSumber + "/")
+                    headers.putIfAbsent("Referer", ref)
+                    mentah += Calon(url, ref, if (dub) "Dub" else "Sub",
+                        subs = subs, dub = dub, headers = headers)
                 }
             }
         }
         val unik = mentah.distinctBy { it.url }
-        // Validasi paralel: master HLS harus menjawab di jaringan HP ini.
-        val tervalidasi = coroutineScope {
-            unik.map { c -> async(Dispatchers.IO) { validasi(c) } }.awaitAll()
-        }.filterNotNull()
-        // Sub dulu, 720p dulu supaya frame pertama cepat (1080 menyusul di panel).
-        val urut = tervalidasi.sortedWith(
-            compareBy<Calon> { it.dub }
-                .thenBy { when (it.tinggi) { 720 -> 0; 1080 -> 1; 480 -> 2; else -> 3 } })
-        synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
+        // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
+        val lolos = coroutineScope {
+            val kanal = Channel<Calon>(Channel.UNLIMITED)
+            val tugas = unik.map { c -> async(Dispatchers.IO) {
+                validasi(c)?.let { kanal.trySend(it) } } }
+            val terkumpul = mutableListOf<Calon>()
+            val batas = System.currentTimeMillis() + 3500
+            while (terkumpul.size < 4 && terkumpul.size < unik.size) {
+                val sisa = batas - System.currentTimeMillis()
+                if (sisa <= 0) break
+                val c = withTimeoutOrNull(sisa) { kanal.receive() } ?: break
+                terkumpul += c
+                // Satu calon sub sangat cepat sudah cukup untuk mulai;
+                // calon lain menyusul lewat cari-ulang bila ini mati.
+                if (terkumpul.any { !it.dub && it.cepatMs < 1200 } &&
+                    terkumpul.size >= 2) break
+            }
+            tugas.forEach { it.cancel() }
+            terkumpul
+        }
+        // Sub dulu, lalu tercepat terbukti mengalir di jaringan ini.
+        val urut = lolos.sortedWith(compareBy<Calon> { it.dub }.thenBy { it.cepatMs })
+        if (urut.isNotEmpty() && kecualiHost.isEmpty())
+            synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
         urut
     }
 
+    private fun permintaan(c: Calon, url: String, range: Boolean = false): Request {
+        val b = Request.Builder().url(url).header("User-Agent", UA)
+        c.headers.forEach { (k, v) -> b.header(k, v) }
+        if (range) b.header("Range", "bytes=0-65535")
+        return b.build()
+    }
+
+    private fun gabung(basis: String, relatif: String): String =
+        if (relatif.startsWith("http")) relatif
+        else runCatching { java.net.URI(basis).resolve(relatif).toString() }
+            .getOrDefault(basis.substringBeforeLast("/") + "/" + relatif)
+
+    /**
+     * Validasi sampai segmen pertama benar mengalir, bukan master saja:
+     * master bisa 200 tapi segmen 403/macet (penyebab gagal sesudah lama menunggu).
+     */
     private fun validasi(c: Calon): Calon? = runCatching {
-        // Host lambat tidak boleh menahan semua calon: batas 5 detik per calon.
-        val klien = Katalog.http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
-        val r = klien.newCall(Request.Builder().url(c.url)
-            .header("User-Agent", UA).header("Referer", c.referer).build()).execute()
-        val teks = r.body?.string() ?: ""
-        if (!r.isSuccessful || !teks.contains("#EXTM3U")) return null
-        val tinggi = Regex("RESOLUTION=\\d+x(\\d+)").findAll(teks)
+        val t0 = System.currentTimeMillis()
+        val klien = Katalog.http.newBuilder().callTimeout(4, TimeUnit.SECONDS).build()
+        fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
+            if (r.isSuccessful) r.body?.string() else null }
+        val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") } ?: return null
+        val tinggi = Regex("RESOLUTION=\\d+x(\\d+)").findAll(master)
             .map { it.groupValues[1].toInt() }.maxOrNull() ?: 0
-        c.copy(tinggi = tinggi, label = if (tinggi > 0) "${tinggi}p" else c.label)
+        // Pilih varian <=720p supaya frame pertama cepat; tanpa varian = daftar segmen.
+        var daftar = master; var basisDaftar = c.url
+        val barisMaster = master.lines().map { it.trim() }
+        val idxVarian = barisMaster.indices.filter {
+            barisMaster[it].startsWith("#EXT-X-STREAM-INF") }
+        if (idxVarian.isNotEmpty()) {
+            val pilihan = idxVarian.mapNotNull { i ->
+                val h = Regex("RESOLUTION=\\d+x(\\d+)").find(barisMaster[i])
+                    ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                barisMaster.getOrNull(i + 1)?.takeIf { it.isNotBlank() && !it.startsWith("#") }
+                    ?.let { h to it }
+            }.sortedBy { if (it.first in 1..720) -it.first else it.first }
+                .firstOrNull() ?: return null
+            basisDaftar = gabung(c.url, pilihan.second)
+            daftar = teks(basisDaftar)?.takeIf { it.contains("#EXTM3U") } ?: return null
+        }
+        val segmen = daftar.lines().map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: return null
+        val ok = klien.newCall(permintaan(c, gabung(basisDaftar, segmen), range = true))
+            .execute().use { r -> r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0 }
+        if (!ok) return null
+        c.copy(tinggi = tinggi,
+            label = if (tinggi > 0) "${tinggi}p" else c.label,
+            cepatMs = System.currentTimeMillis() - t0)
     }.getOrNull()
 
     /** Pencarian katalog sumber untuk Jelajah di luar katalog siap. */
@@ -193,9 +267,9 @@ object Sumber {
         withContext(Dispatchers.IO) {
             runCatching {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
-                fun teks(url: String): String = klien.newCall(Request.Builder().url(url)
-                    .header("User-Agent", UA).header("Referer", teratas.referer).build())
-                    .execute().use { it.body?.string() ?: "" }
+                fun teks(url: String): String =
+                    klien.newCall(permintaan(teratas, url))
+                        .execute().use { it.body?.string() ?: "" }
                 val master = teks(teratas.url)
                 val varian = master.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }
                 val urlVarian = when {
@@ -208,9 +282,7 @@ object Sumber {
                     ?: return@runCatching
                 val urlSegmen = if (segmen.startsWith("http")) segmen
                     else urlVarian.substringBeforeLast("/") + "/" + segmen
-                klien.newCall(Request.Builder().url(urlSegmen)
-                    .header("User-Agent", UA).header("Referer", teratas.referer)
-                    .header("Range", "bytes=0-262143").build())
+                klien.newCall(permintaan(teratas, urlSegmen, range = true))
                     .execute().use { it.body?.bytes() }
             }
         }
