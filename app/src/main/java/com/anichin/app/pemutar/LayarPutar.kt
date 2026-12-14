@@ -135,6 +135,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     // Pilihan kualitas nyata dari varian stream terpilih; 0 = Otomatis.
     var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
     var kualitasJalan by remember { mutableIntStateOf(0) }
+    var kualitasPilih by remember { mutableIntStateOf(0) }
     val pemilih = remember {
         DefaultTrackSelector(ctx).apply {
             parameters = buildUponParameters()
@@ -177,7 +178,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
-        kualitasAda = emptyList(); kualitasJalan = 0
+        kualitasAda = emptyList(); kualitasJalan = 0; kualitasPilih = 0
         pemilih.parameters = pemilih.buildUponParameters()
             .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off")
@@ -305,7 +306,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
-            if (posisi > 10_000 && !batasDiangkat) {
+            if (posisi > 10_000 && !batasDiangkat && kualitasPilih == 0) {
                 batasDiangkat = true
                 pemilih.parameters = pemilih.buildUponParameters()
                     .setMaxVideoSize(1920, 1080).build()
@@ -414,6 +415,11 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     calon.getOrNull(indeks)?.let { siapkan(it, posisi) }
                 },
                 kualitasAda = kualitasAda, kualitasJalan = kualitasJalan,
+                kualitasPilih = kualitasPilih,
+                onKualitas = { h ->
+                    kualitasPilih = h; panel = false
+                    Kualitas.pilih(player, pemilih, h)
+                },
                 onCalon = { i -> panel = false; gantiCalon(i) },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp))
         }
@@ -491,6 +497,7 @@ private fun Lingkaran(ikon: androidx.compose.ui.graphics.vector.ImageVector,
 private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
                             pilihanSub: String, onSub: (String) -> Unit,
                             kualitasAda: List<Int>, kualitasJalan: Int,
+                            kualitasPilih: Int, onKualitas: (Int) -> Unit,
                             onCalon: (Int) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(min = 200.dp, max = 240.dp).heightIn(max = 300.dp)
         .clip(RoundedCornerShape(18.dp)).background(Color(0xFA1A1611))
@@ -504,11 +511,14 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
         Spacer(Modifier.height(10.dp))
         // Kualitas yang benar-benar disediakan sumber terpilih.
         Text("Kualitas", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        // Otomatis menyesuaikan jaringan; panel hanya menampilkan
-        // kualitas aktif dari varian yang disediakan sumber.
+        // Semua pilihan nyata sumber + Otomatis, maks 1080p.
         BarisPanel(
-            if (kualitasJalan > 0) "Otomatis · ${kualitasJalan}p" else "Otomatis",
-            true) {}
+            if (kualitasPilih == 0 && kualitasJalan > 0)
+                "Otomatis · ${kualitasJalan}p" else "Otomatis",
+            kualitasPilih == 0) { onKualitas(0) }
+        kualitasAda.forEach { h ->
+            BarisPanel("${h}p", kualitasPilih == h) { onKualitas(h) }
+        }
         Spacer(Modifier.height(10.dp))
         Text("Audio & Jalur", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         calon.take(8).forEachIndexed { i, c ->

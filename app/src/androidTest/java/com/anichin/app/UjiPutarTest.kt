@@ -255,19 +255,21 @@ class UjiPutarTest {
             }
             Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih waktuFrameMs=${System.currentTimeMillis() - t0}")
             if (ujiKualitas && frame.get()) {
-                // Kualitas otomatis dari varian nyata sumber; panel hanya
-                // menampilkan kualitas aktif, tanpa pilihan manual.
+                // Semua pilihan kualitas nyata sumber + Otomatis di panel,
+                // maksimal 1080p untuk semua judul.
                 var ada = listOf<Int>()
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     ada = Kualitas.tersedia(player)
                 }
                 Log.i("UjiPutar", "id=$id kualitasAda=$ada")
                 assertTrue("pilihan kualitas kosong id=$id", ada.isNotEmpty())
+                assertTrue("kualitas di atas 1080p tampil id=$id ada=$ada",
+                    ada.all { it in 1..1080 })
                 var jalan = 0
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     jalan = Kualitas.terpilih(player)
                 }
-                Log.i("UjiPutar", "id=$id kualitasJalan=$jalan otomatis")
+                Log.i("UjiPutar", "id=$id kualitasJalan=$jalan pilihan=$ada+Otomatis")
                 assertTrue("kualitas aktif tidak diketahui id=$id", jalan > 0)
                 assertTrue("kualitas aktif bukan varian sumber id=$id",
                     jalan in ada)
