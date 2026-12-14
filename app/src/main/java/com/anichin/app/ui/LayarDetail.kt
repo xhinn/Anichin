@@ -63,7 +63,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     // Pra-ambil calon + segmen pertama selagi penonton membaca detail.
     LaunchedEffect(judul.id) {
         val ep = Simpanan.progresJudul(ctx, judul.id)?.episode ?: 1
-        Sumber.praAmbil(judul.id, ep)
+        Sumber.praAmbil(judul.id, ep, judul.cadanganId, judul.cadanganRute)
     }
     var favorit by remember { mutableStateOf(judul.id in Simpanan.favorit(ctx)) }
     val progres = remember { Simpanan.progresJudul(ctx, judul.id) }

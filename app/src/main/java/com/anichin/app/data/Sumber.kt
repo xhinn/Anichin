@@ -26,8 +26,8 @@ import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 
 /**
- * Provider modular: satu sumber bersih, banyak host di belakangnya.
- * Semua calon stream dikumpulkan, divalidasi paralel di jaringan HP,
+ * Provider modular: sumber utama + sumber cadangan, banyak host di belakangnya.
+ * Semua sumber dicari paralel, calon bersih divalidasi di jaringan HP,
  * gagal langsung ganti calon berikutnya, tautan mati tidak diulang.
  * Nama sumber dan host tidak pernah tampil ke penonton.
  */
@@ -120,19 +120,71 @@ object Sumber {
      */
     suspend fun calon(id: Int, episode: Int,
                       kecualiHost: Set<String> = emptySet(),
-                      paksaSegar: Boolean = false): List<Calon> = withContext(Dispatchers.IO) {
+                      paksaSegar: Boolean = false,
+                      cadanganId: Int = 0, cadanganRute: String = ""): List<Calon> = withContext(Dispatchers.IO) {
         val kunciCache = "$id/$episode"
         if (!paksaSegar && kecualiHost.isEmpty()) synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
                 ?.let { return@withContext it.second }
         }
+        // Semua sumber dicari paralel: utama + cadangan. Yang lambat/mati
+        // ditinggal sesudah batas, tidak menahan calon yang sudah siap.
+        val mentah = coroutineScope {
+            val utama = async(Dispatchers.IO) {
+                withTimeoutOrNull(6000) { mentahUtama(id, episode, kecualiHost) }
+                    ?: emptyList()
+            }
+            val cadangan = async(Dispatchers.IO) {
+                withTimeoutOrNull(8000) {
+                    mentahCadangan(id, episode, cadanganId, cadanganRute, kecualiHost)
+                } ?: emptyList()
+            }
+            utama.await() + cadangan.await()
+        }
+        val semuaUnik = mentah.distinctBy { it.url }
+        // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
+        // boleh diputar. Tanpa calon bersih, gagal jujur, jangan putar
+        // stream bersub menempel di bawah overlay Indonesia.
+        val unik = semuaUnik.filter { it.bersih }
+        // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
+        val lolos = coroutineScope {
+            val kanal = Channel<Calon>(Channel.UNLIMITED)
+            val tugas = unik.map { c -> async(Dispatchers.IO) {
+                validasi(c)?.let { kanal.trySend(it) } } }
+            val terkumpul = mutableListOf<Calon>()
+            val batas = System.currentTimeMillis() + 3500
+            while (terkumpul.size < 4 && terkumpul.size < unik.size) {
+                val sisa = batas - System.currentTimeMillis()
+                if (sisa <= 0) break
+                val c = withTimeoutOrNull(sisa) { kanal.receive() } ?: break
+                terkumpul += c
+                // Satu calon sub sangat cepat sudah cukup untuk mulai;
+                // calon lain menyusul lewat cari-ulang bila ini mati.
+                if (terkumpul.any { !it.dub && it.cepatMs < 1200 } &&
+                    terkumpul.size >= 2) break
+            }
+            tugas.forEach { it.cancel() }
+            terkumpul
+        }
+        // Sub bersih dulu, lalu tercepat terbukti mengalir di jaringan ini.
+        val urut = lolos.sortedWith(
+            compareBy<Calon> { it.dub }.thenBy { it.cadangan }.thenBy { it.cepatMs })
+        if (urut.isNotEmpty() && kecualiHost.isEmpty())
+            synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
+        urut
+    }
+
+    /** Calon sumber utama (belum divalidasi); hanya encode terbukti bersih
+     *  yang ditandai bersih, sisanya dibuang di calon(). */
+    private fun mentahUtama(id: Int, episode: Int,
+                            kecualiHost: Set<String>): List<Calon> {
         val hasil = runCatching {
             tanya("/api/miruro/all-sources?anilistId=$id&episode=$episode")
         }.getOrNull() ?: run {
             // Sesi enkripsi basi: buat baru sekali, lalu coba lagi.
             csrf = null; kunci = null; terbungkus = null
             runCatching { tanya("/api/miruro/all-sources?anilistId=$id&episode=$episode") }
-                .getOrNull() ?: return@withContext emptyList()
+                .getOrNull() ?: return emptyList()
         }
         val mentah = mutableListOf<Calon>()
         for ((kunciKat, dub) in listOf("sub" to false, "dub" to true)) {
@@ -179,37 +231,111 @@ object Sumber {
                 }
             }
         }
-        val semuaUnik = mentah.distinctBy { it.url }
-        // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
-        // boleh diputar. Tanpa calon bersih, gagal jujur, jangan putar
-        // stream bersub menempel di bawah overlay Indonesia.
-        val unik = semuaUnik.filter { it.bersih }
-        // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
-        val lolos = coroutineScope {
-            val kanal = Channel<Calon>(Channel.UNLIMITED)
-            val tugas = unik.map { c -> async(Dispatchers.IO) {
-                validasi(c)?.let { kanal.trySend(it) } } }
-            val terkumpul = mutableListOf<Calon>()
-            val batas = System.currentTimeMillis() + 3500
-            while (terkumpul.size < 4 && terkumpul.size < unik.size) {
-                val sisa = batas - System.currentTimeMillis()
-                if (sisa <= 0) break
-                val c = withTimeoutOrNull(sisa) { kanal.receive() } ?: break
-                terkumpul += c
-                // Satu calon sub sangat cepat sudah cukup untuk mulai;
-                // calon lain menyusul lewat cari-ulang bila ini mati.
-                if (terkumpul.any { !it.dub && it.cepatMs < 1200 } &&
-                    terkumpul.size >= 2) break
-            }
-            tugas.forEach { it.cancel() }
-            terkumpul
+        return mentah
+    }
+
+
+    private const val UA_CADANGAN =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
+
+    private fun ambilJson(url: String, headers: Map<String, String>): JSONObject? =
+        runCatching {
+            val b = Request.Builder().url(url).header("User-Agent", UA_CADANGAN)
+                .header("Accept", "application/json, text/plain, */*")
+            headers.forEach { (k, v) -> b.header(k, v) }
+            Katalog.http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
+                .newCall(b.build()).execute().use { r ->
+                    if (r.isSuccessful) JSONObject(r.body?.string() ?: "") else null
+                }
+        }.getOrNull()
+
+    /**
+     * Calon sumber cadangan, channel soft-sub SAJA.
+     * Channel hard-sub sumber ini sub Inggrisnya menempel + watermark
+     * (terbukti frame 2026-12-15) dan situs justru mendahulukannya,
+     * jadi tidak pernah diminta. Soft bersih terbukti frame detik dialog
+     * (One Piece, FMA, Link Click + donghua gerbang katalog).
+     * Manifest/segmen/sub wajib trio header Sec-Fetch same-site; tanpa itu
+     * server menjawab umpan copy-notice 200 yang ditolak validasi().
+     */
+    private fun mentahCadangan(id: Int, episode: Int, cadanganId: Int,
+                               cadanganRute: String,
+                               kecualiHost: Set<String>): List<Calon> {
+        val basis = Katalog.basisCadangan
+        val hdrSitus = mapOf("Referer" to "$basis/", "Origin" to basis)
+        // Gerbang frame: cadangan hanya untuk judul yang ID-nya disiapkan
+        // katalog Pages sesudah lolos frame detik dialog. Judul lain tidak
+        // dicoba, supaya stream belum terbukti bersih tidak pernah tampil.
+        val rute = cadanganRute.ifBlank {
+            if (cadanganId > 0) "settlar/$cadanganId" else ""
         }
-        // Sub bersih dulu, lalu tercepat terbukti mengalir di jaringan ini.
-        val urut = lolos.sortedWith(
-            compareBy<Calon> { it.dub }.thenBy { !it.bersih }.thenBy { it.cepatMs })
-        if (urut.isNotEmpty() && kecualiHost.isEmpty())
-            synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
-        urut
+        if (rute.isBlank()) return emptyList()
+        val boot = ambilJson(
+            "$basis/api/anime/playback-bootstrap/$rute?ep=$episode&lang=sub&routes=e4",
+            hdrSitus) ?: return emptyList()
+        // Bendera paket episode: soft-sub wajib ada; hard-sub saja = gugur.
+        val paket = boot.optJSONObject("anipmPackages")
+            ?.optJSONObject("episodes")?.optJSONObject(episode.toString())
+            ?: boot.optJSONObject("packages")
+                ?.optJSONObject("episodes")?.optJSONObject(episode.toString())
+        if (paket != null && paket.has("sub") && !paket.optBoolean("sub")) {
+            return emptyList()
+        }
+        val selection = boot.optString("settlarSelection")
+        if (selection.isBlank()) return emptyList()
+        val sesi = ambilJson(
+            "$basis/api/anime/settlar/session?selection=" +
+                URLEncoder.encode(selection, "UTF-8") +
+                "&provider=anipm&ep=$episode&channel=sub&telemetry=0",
+            hdrSitus) ?: return emptyList()
+        val embedUrl = sesi.optString("embedUrl")
+        val token = runCatching {
+            val q = embedUrl.substringAfter('?', "")
+            q.split('&').firstOrNull { it.startsWith("t=") }
+                ?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        }.getOrNull()
+        if (embedUrl.isBlank() || token.isNullOrBlank()) return emptyList()
+        val embedAsal = runCatching {
+            val u = java.net.URI(embedUrl); "${u.scheme}://${u.host}"
+        }.getOrDefault("https://embed.settlar.io")
+        val embed = ambilJson(
+            "$embedAsal/api/embed/session?t=" + URLEncoder.encode(token, "UTF-8"),
+            mapOf("Referer" to embedUrl, "Origin" to basis)) ?: return emptyList()
+        val url = embed.optString("source")
+        if (!url.contains(".m3u8")) return emptyList()
+        if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) {
+            return emptyList()
+        }
+        val subs = mutableListOf<SubBerkas>()
+        val arrSub = embed.optJSONArray("subtitles") ?: embed.optJSONArray("tracks")
+        if (arrSub != null) for (i in 0 until arrSub.length()) {
+            val s = arrSub.optJSONObject(i) ?: continue
+            val u = s.optString("url").ifBlank { s.optString("src") }
+                .ifBlank { s.optString("file") }
+            if (u.isBlank()) continue
+            val kode = s.optString("srclang").ifBlank { s.optString("lang") }
+                .lowercase()
+            val lang = when {
+                kode.startsWith("eng") || kode == "en" -> "en"
+                kode.startsWith("ind") || kode == "id" -> "id"
+                kode.startsWith("chi") || kode == "zh" -> "zh"
+                else -> kode
+            }
+            subs += SubBerkas(lang, u)
+        }
+        val headers = mutableMapOf(
+            "User-Agent" to UA_CADANGAN,
+            "Referer" to embedUrl,
+            "Origin" to embedAsal,
+            "Sec-Fetch-Dest" to "empty",
+            "Sec-Fetch-Mode" to "cors",
+            "Sec-Fetch-Site" to "same-site",
+        )
+        embed.optString("keyProof").takeIf { it.isNotBlank() }
+            ?.let { headers["X-Settlar-Key-Proof"] = it }
+        return listOf(Calon(url, embedUrl, "Sub", subs = subs, dub = false,
+            headers = headers, penyedia = "cadangan", server = "soft",
+            bersih = true, cadangan = true))
     }
 
     private fun permintaan(c: Calon, url: String, range: Boolean = false): Request {
@@ -233,7 +359,7 @@ object Sumber {
         val klien = Katalog.http.newBuilder().callTimeout(4, TimeUnit.SECONDS).build()
         fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null }
-        val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") } ?: return null
+        val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") && !it.contains("copy-notice") } ?: return null
         val tinggi = Regex("RESOLUTION=\\d+x(\\d+)").findAll(master)
             .map { it.groupValues[1].toInt() }.maxOrNull() ?: 0
         // Pilih varian <=720p supaya frame pertama cepat; tanpa varian = daftar segmen.
@@ -293,10 +419,10 @@ object Sumber {
 
     /** Pra-ambil saat Detail dibuka: calon tersimpan di cache + segmen pertama
      *  calon teratas dihangatkan di CDN, jadi ketuk Putar langsung frame. */
-    suspend fun praAmbil(id: Int, episode: Int) {
+    suspend fun praAmbil(id: Int, episode: Int, cadanganId: Int = 0, cadanganRute: String = "") {
         // Sub Indonesia diunduh sekalian selagi penonton di Detail.
         runCatching { Katalog.subIndonesia(id, episode) }
-        val teratas = runCatching { calon(id, episode).firstOrNull() }.getOrNull() ?: return
+        val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute).firstOrNull() }.getOrNull() ?: return
         withContext(Dispatchers.IO) {
             runCatching {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()

@@ -17,6 +17,10 @@ data class Judul(
     val subEpisode: List<Int> = emptyList(),
     // Durasi episode dari katalog (detik), tampil seketika sebelum pemutar siap.
     val durasiDetik: Int = 0,
+    // ID judul di sumber cadangan (disiapkan katalog Pages); 0 = cari lewat lookup.
+    val cadanganId: Int = 0,
+    // Rute bootstrap cadangan bila bukan settlar/<id>, mis. anilist/<id>.
+    val cadanganRute: String = "",
 ) {
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
     // Hanya episode bersub Indonesia yang tampil.
@@ -44,6 +48,8 @@ data class Calon(
     // Bersih = video tanpa sub menempel, terbukti frame detik dialog
     // (audit 2026-12-15). Bukan dari metadata sub terpisah saja.
     val bersih: Boolean = true,
+    // Calon sumber cadangan: hanya dipakai bila sumber utama gagal/lambat.
+    val cadangan: Boolean = false,
 )
 
 fun labelGenre(g: String): String = when (g) {

@@ -132,6 +132,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var batasDiangkat by remember { mutableStateOf(false) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sudahCariUlang by remember { mutableStateOf(false) }
+    // Pilihan kualitas nyata dari varian stream terpilih; 0 = Otomatis.
+    var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var kualitasJalan by remember { mutableIntStateOf(0) }
     val pemilih = remember {
         DefaultTrackSelector(ctx).apply {
             parameters = buildUponParameters()
@@ -174,10 +177,14 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
+        kualitasAda = emptyList(); kualitasJalan = 0
         pemilih.parameters = pemilih.buildUponParameters()
             .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off")
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setMaxVideoSize(1280, 720)
             .build()
+        batasDiangkat = false
         player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), posisiAwal)
         player.prepare(); player.playWhenReady = true
         bingkai = false
@@ -199,7 +206,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             sudahCariUlang = true; memuat = true
             scope.launch {
                 val baru = Sumber.calon(judul.id, episode,
-                    kecualiHost = hostMati, paksaSegar = true)
+                    kecualiHost = hostMati, paksaSegar = true,
+                    cadanganId = judul.cadanganId,
+                    cadanganRute = judul.cadanganRute)
                 memuat = false
                 if (baru.isEmpty()) gagal = true
                 else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
@@ -211,7 +220,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         gagal = false; memuat = true; sudahCariUlang = false
         scope.launch {
             val baru = Sumber.calon(judul.id, episode,
-                kecualiHost = hostMati, paksaSegar = true)
+                kecualiHost = hostMati, paksaSegar = true,
+                    cadanganId = judul.cadanganId,
+                    cadanganRute = judul.cadanganRute)
             memuat = false
             if (baru.isEmpty()) gagal = true
             else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
@@ -227,7 +238,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         hostMati = emptySet(); sudahCariUlang = false; bingkai = false
         subId = Katalog.subIndonesia(judul.id, episode)
         pilihanSub = if (subId != null) "id" else "en"
-        calon = Sumber.calon(judul.id, episode)
+        calon = Sumber.calon(judul.id, episode, cadanganId = judul.cadanganId,
+            cadanganRute = judul.cadanganRute)
         if (calon.isEmpty()) { gagal = true; memuat = false }
         else {
             val awal = Simpanan.progresJudul(ctx, judul.id)
@@ -265,6 +277,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         val pendengar = object : Player.Listener {
             override fun onIsPlayingChanged(p: Boolean) { main = p }
             override fun onRenderedFirstFrame() { bingkai = true }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                kualitasAda = Kualitas.tersedia(player)
+                kualitasJalan = Kualitas.terpilih(player)
+            }
             override fun onPlayerError(error: PlaybackException) {
                 // Gagal langsung ganti calon berikutnya, tidak mengulang tautan mati.
                 gantiCalon(indeks + 1)
@@ -294,6 +310,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 pemilih.parameters = pemilih.buildUponParameters()
                     .setMaxVideoSize(1920, 1080).build()
             }
+            kualitasJalan = Kualitas.terpilih(player)
             // Durasi katalog tetap tampil sampai pemutar tahu durasi asli.
             if (player.duration > 0) durasi = player.duration
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
@@ -396,6 +413,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     pilihanSub = p; panel = false
                     calon.getOrNull(indeks)?.let { siapkan(it, posisi) }
                 },
+                kualitasAda = kualitasAda, kualitasJalan = kualitasJalan,
                 onCalon = { i -> panel = false; gantiCalon(i) },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp))
         }
@@ -472,6 +490,7 @@ private fun Lingkaran(ikon: androidx.compose.ui.graphics.vector.ImageVector,
 @Composable
 private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
                             pilihanSub: String, onSub: (String) -> Unit,
+                            kualitasAda: List<Int>, kualitasJalan: Int,
                             onCalon: (Int) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(min = 200.dp, max = 240.dp).heightIn(max = 300.dp)
         .clip(RoundedCornerShape(18.dp)).background(Color(0xFA1A1611))
@@ -483,9 +502,19 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
         BarisPanel("English", pilihanSub == "en" || (pilihanSub == "id" && !subAdaId)) { onSub("en") }
         BarisPanel("Tanpa Subtitle", pilihanSub == "off") { onSub("off") }
         Spacer(Modifier.height(10.dp))
-        Text("Kualitas & Audio", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        // Kualitas yang benar-benar disediakan sumber terpilih.
+        Text("Kualitas", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        // Otomatis menyesuaikan jaringan; panel hanya menampilkan
+        // kualitas aktif dari varian yang disediakan sumber.
+        BarisPanel(
+            if (kualitasJalan > 0) "Otomatis · ${kualitasJalan}p" else "Otomatis",
+            true) {}
+        Spacer(Modifier.height(10.dp))
+        Text("Audio & Jalur", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         calon.take(8).forEachIndexed { i, c ->
-            BarisPanel((if (c.dub) "Dub · " else "Sub · ") + c.label, i == indeks) { onCalon(i) }
+            BarisPanel((if (c.dub) "Dub" else "Sub") +
+                if (c.label.endsWith("p")) " · maks ${c.label}" else "",
+                i == indeks) { onCalon(i) }
         }
     }
 }

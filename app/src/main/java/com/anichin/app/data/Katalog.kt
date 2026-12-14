@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 object Katalog {
     const val PAGES = "https://anichin-23w.pages.dev"
     @Volatile var basisSumber = "https://tsukuyomi.tv"
+    @Volatile var basisCadangan = "https://anipm.pk"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -30,6 +31,7 @@ object Katalog {
             if (r.isSuccessful) {
                 val o = JSONObject(r.body?.string() ?: "")
                 o.optString("sumber").takeIf { it.startsWith("https://") }?.let { basisSumber = it }
+                o.optString("cadangan").takeIf { it.startsWith("https://") }?.let { basisCadangan = it }
             }
         }
         val segar = runCatching {
@@ -57,6 +59,8 @@ object Katalog {
                 baris = o.optJSONArray("baris")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
                 subEpisode = o.optJSONArray("subEpisode")?.let { g -> List(g.length()) { g.optInt(it) } } ?: emptyList(),
                 durasiDetik = o.optInt("durasi"),
+                cadanganId = o.optInt("cadanganId"),
+                cadanganRute = o.optString("cadanganRute"),
             )
         }
         hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() && it.subEpisode.isNotEmpty() }

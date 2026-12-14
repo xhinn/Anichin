@@ -23,6 +23,7 @@ import androidx.test.uiautomator.Until
 import com.anichin.app.data.Katalog
 import com.anichin.app.data.Sumber
 import com.anichin.app.pemutar.SubOverlay
+import com.anichin.app.pemutar.Kualitas
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,8 @@ class UjiPutarTest {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val katalog = runBlocking { Katalog.muat(ctx) }
         Log.i("UjiPutar", "katalog=${katalog.size} tren=${katalog.count { "tren" in it.baris }} " +
-            "donghua=${katalog.count { "donghua" in it.baris }}")
+            "donghua=${katalog.count { "donghua" in it.baris }} " +
+            "cadangan=${katalog.count { it.cadanganId > 0 || it.cadanganRute.isNotBlank() }}")
         assertTrue("katalog kosong", katalog.size >= 20)
         assertTrue("donghua kosong", katalog.any { "donghua" in it.baris })
         assertTrue("duplikat", katalog.distinctBy { it.id }.size == katalog.size)
@@ -108,7 +110,24 @@ class UjiPutarTest {
             val subNarutoE1 = runBlocking { Katalog.subIndonesia(20, 1) }
             assertTrue("sub Indonesia Naruto belum ada", subNarutoE1 != null)
             putar(ctx, 20, 1, subNarutoE1, aktivitas, lompatKe = 19_000)
-            putar(ctx, 34572, 1, subId, aktivitas)
+            putar(ctx, 34572, 1, subId, aktivitas, ujiKualitas = true)
+            // Donghua sumber cadangan: calon wajib bersih, frame tampil,
+            // sub Indonesia tunggal (gerbang frame sebelum katalog).
+            val donghuaCadangan = katalog.firstOrNull {
+                "donghua" in it.baris && (it.cadanganId > 0 || it.cadanganRute.isNotBlank()) && it.id != 44074 }
+                ?: katalog.firstOrNull {
+                    "donghua" in it.baris && (it.cadanganId > 0 || it.cadanganRute.isNotBlank()) }
+            Log.i("UjiPutar", "donghuaCadangan=${donghuaCadangan?.id} " +
+                "${donghuaCadangan?.judul}")
+            if (donghuaCadangan != null) {
+                val subDonghua = runBlocking {
+                    Katalog.subIndonesia(donghuaCadangan.id, 1) }
+                assertTrue("sub Indonesia donghua cadangan belum ada",
+                    subDonghua != null)
+                putar(ctx, donghuaCadangan.id, 1, subDonghua, aktivitas,
+                    cadanganId = donghuaCadangan.cadanganId,
+                    cadanganRute = donghuaCadangan.cadanganRute)
+            }
             val kedua = katalog.first { "tren" in it.baris && it.id != 34572 }
             putar(ctx, kedua.id, 1, null, aktivitas)
         }
@@ -169,14 +188,15 @@ class UjiPutarTest {
         }
     }
 
-    private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?, lompatKe: Long = 0L) {
+    private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?, lompatKe: Long = 0L, cadanganId: Int = 0, cadanganRute: String = "",
+                       ujiKualitas: Boolean = false) {
         val tPra = System.currentTimeMillis()
-        runBlocking { Sumber.praAmbil(id, episode) }
+        runBlocking { Sumber.praAmbil(id, episode, cadanganId, cadanganRute) }
         Log.i("UjiPutar", "id=$id praAmbilMs=${System.currentTimeMillis() - tPra}")
         val t0 = System.currentTimeMillis()
-        val calon = runBlocking { Sumber.calon(id, episode) }
+        val calon = runBlocking { Sumber.calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute) }
         Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
-        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} server=${calon.map { it.server }} bersih=${calon.map { it.bersih }}")
+        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} server=${calon.map { it.server }} bersih=${calon.map { it.bersih }} cadangan=${calon.map { it.cadangan }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
         // Anti sub ganda: semua calon tampil wajib bersih.
         assertTrue("calon bersub menempel lolos id=$id", calon.all { it.bersih })
@@ -234,6 +254,24 @@ class UjiPutarTest {
                 if (latch.count == 0L) break
             }
             Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih waktuFrameMs=${System.currentTimeMillis() - t0}")
+            if (ujiKualitas && frame.get()) {
+                // Kualitas otomatis dari varian nyata sumber; panel hanya
+                // menampilkan kualitas aktif, tanpa pilihan manual.
+                var ada = listOf<Int>()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    ada = Kualitas.tersedia(player)
+                }
+                Log.i("UjiPutar", "id=$id kualitasAda=$ada")
+                assertTrue("pilihan kualitas kosong id=$id", ada.isNotEmpty())
+                var jalan = 0
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    jalan = Kualitas.terpilih(player)
+                }
+                Log.i("UjiPutar", "id=$id kualitasJalan=$jalan otomatis")
+                assertTrue("kualitas aktif tidak diketahui id=$id", jalan > 0)
+                assertTrue("kualitas aktif bukan varian sumber id=$id",
+                    jalan in ada)
+            }
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player.release() }
             if (frame.get() && posisi > lompatKe + 2000 && (subId == null || trekTeksTerpilih)) { berhasil = true; break }
         }
