@@ -155,12 +155,22 @@ object Sumber {
                     }
                     val ref = headers["Referer"] ?: (Katalog.basisSumber + "/")
                     headers.putIfAbsent("Referer", ref)
+                    val namaPenyedia = penyedia.optString("provider")
+                    // Bersih: ada sub terpisah, atau icarus (terbukti frame
+                    // bersih). anikoto/kickassanime/aniwaves tanpa sub
+                    // terpisah = sub menempel, overlay Indonesia jadi ganda
+                    // (Your Name 1:12, laporan pengguna 2026-12-14).
+                    val bersih = subs.isNotEmpty() || namaPenyedia == "icarus"
                     mentah += Calon(url, ref, if (dub) "Dub" else "Sub",
-                        subs = subs, dub = dub, headers = headers)
+                        subs = subs, dub = dub, headers = headers,
+                        penyedia = namaPenyedia, bersih = bersih)
                 }
             }
         }
-        val unik = mentah.distinctBy { it.url }
+        val semuaUnik = mentah.distinctBy { it.url }
+        // Sub ganda tidak boleh terjadi: bila ada calon bersih, calon
+        // bersub menempel dibuang seluruhnya, bukan sekadar ditaruh belakang.
+        val unik = semuaUnik.filter { it.bersih }.ifEmpty { semuaUnik }
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
         val lolos = coroutineScope {
             val kanal = Channel<Calon>(Channel.UNLIMITED)
@@ -181,8 +191,9 @@ object Sumber {
             tugas.forEach { it.cancel() }
             terkumpul
         }
-        // Sub dulu, lalu tercepat terbukti mengalir di jaringan ini.
-        val urut = lolos.sortedWith(compareBy<Calon> { it.dub }.thenBy { it.cepatMs })
+        // Sub bersih dulu, lalu tercepat terbukti mengalir di jaringan ini.
+        val urut = lolos.sortedWith(
+            compareBy<Calon> { it.dub }.thenBy { !it.bersih }.thenBy { it.cepatMs })
         if (urut.isNotEmpty() && kecualiHost.isEmpty())
             synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
         urut
@@ -191,7 +202,7 @@ object Sumber {
     private fun permintaan(c: Calon, url: String, range: Boolean = false): Request {
         val b = Request.Builder().url(url).header("User-Agent", UA)
         c.headers.forEach { (k, v) -> b.header(k, v) }
-        if (range) b.header("Range", "bytes=0-65535")
+        if (range) b.header("Range", "bytes=0-32767")
         return b.build()
     }
 
@@ -270,6 +281,8 @@ object Sumber {
     /** Pra-ambil saat Detail dibuka: calon tersimpan di cache + segmen pertama
      *  calon teratas dihangatkan di CDN, jadi ketuk Putar langsung frame. */
     suspend fun praAmbil(id: Int, episode: Int) {
+        // Sub Indonesia diunduh sekalian selagi penonton di Detail.
+        runCatching { Katalog.subIndonesia(id, episode) }
         val teratas = runCatching { calon(id, episode).firstOrNull() }.getOrNull() ?: return
         withContext(Dispatchers.IO) {
             runCatching {

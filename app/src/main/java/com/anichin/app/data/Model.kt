@@ -15,6 +15,8 @@ data class Judul(
     val sinopsis: String = "",
     val baris: List<String> = emptyList(),
     val subEpisode: List<Int> = emptyList(),
+    // Durasi episode dari katalog (detik), tampil seketika sebelum pemutar siap.
+    val durasiDetik: Int = 0,
 ) {
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
     // Hanya episode bersub Indonesia yang tampil.
@@ -35,6 +37,12 @@ data class Calon(
     val headers: Map<String, String> = emptyMap(),
     // Waktu validasi master+segmen pertama di jaringan HP; tercepat dulu.
     val cepatMs: Long = Long.MAX_VALUE,
+    // Penyedia di belakang layar; tidak pernah tampil ke penonton.
+    val penyedia: String = "",
+    // Bersih = video tanpa sub menempel. Terbukti frame: penyedia dengan
+    // sub terpisah bersih; icarus bersih; anikoto tanpa sub terpisah
+    // sub Inggrisnya menempel (Your Name/A Silent Voice, laporan pengguna).
+    val bersih: Boolean = true,
 )
 
 fun labelGenre(g: String): String = when (g) {

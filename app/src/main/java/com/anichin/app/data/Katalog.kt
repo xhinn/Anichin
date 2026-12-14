@@ -56,18 +56,34 @@ object Katalog {
                 sinopsis = o.optString("sinopsis"),
                 baris = o.optJSONArray("baris")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
                 subEpisode = o.optJSONArray("subEpisode")?.let { g -> List(g.length()) { g.optInt(it) } } ?: emptyList(),
+                durasiDetik = o.optInt("durasi"),
             )
         }
         hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() && it.subEpisode.isNotEmpty() }
             .distinctBy { it.id }
     }
 
+    // Cache alamat+isi sub Indonesia: pra-ambil di Detail membuat overlay
+    // langsung siap saat Putar diketuk, tanpa HEAD/GET tambahan.
+    private val cacheSub = mutableMapOf<String, Pair<String, String>>()
+
     /** Sub Indonesia hasil terjemahan di cache Pages; null bila belum ada. */
-    suspend fun subIndonesia(id: Int, episode: Int): String? = withContext(Dispatchers.IO) {
-        val url = "$PAGES/sub/$id/$episode.vtt"
-        runCatching {
-            val r = http.newCall(Request.Builder().url(url).head().build()).execute()
-            if (r.isSuccessful) url else null
-        }.getOrNull()
+    suspend fun subIndonesia(id: Int, episode: Int): String? {
+        synchronized(cacheSub) { cacheSub["$id/$episode"]?.let { return it.first } }
+        return withContext(Dispatchers.IO) {
+            val url = "$PAGES/sub/$id/$episode.vtt"
+            runCatching {
+                val r = http.newCall(Request.Builder().url(url).build()).execute()
+                if (r.isSuccessful) {
+                    val isi = r.body?.string() ?: ""
+                    synchronized(cacheSub) { cacheSub["$id/$episode"] = url to isi }
+                    url
+                } else null
+            }.getOrNull()
+        }
     }
+
+    /** Isi VTT Indonesia yang sudah diunduh (dari pra-ambil), bila ada. */
+    fun isiSubIndonesia(id: Int, episode: Int): String? =
+        synchronized(cacheSub) { cacheSub["$id/$episode"]?.second }
 }

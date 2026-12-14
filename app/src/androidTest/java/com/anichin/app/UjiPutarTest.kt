@@ -91,6 +91,14 @@ class UjiPutarTest {
         ActivityScenario.launch(MainActivity::class.java).use { sk ->
             sk.onActivity { aktivitas = it }
             putar(ctx, 38524, 1, subAoT, aktivitas)
+            // Your Name + A Silent Voice: sub ganda di laporan pengguna,
+            // calon wajib bersih (tanpa sub menempel) dan frame tampil.
+            val subYourName = runBlocking { Katalog.subIndonesia(32281, 1) }
+            assertTrue("sub Indonesia Your Name belum ada", subYourName != null)
+            putar(ctx, 32281, 1, subYourName, aktivitas, lompatKe = 72_000)
+            val subSilent = runBlocking { Katalog.subIndonesia(28851, 1) }
+            assertTrue("sub Indonesia A Silent Voice belum ada", subSilent != null)
+            putar(ctx, 28851, 1, subSilent, aktivitas, lompatKe = 306_000)
             putar(ctx, 1735, 1, subNaruto, aktivitas, lompatKe = 154_000)
             putar(ctx, 34572, 1, subId, aktivitas)
             val kedua = katalog.first { "tren" in it.baris && it.id != 34572 }
@@ -142,7 +150,7 @@ class UjiPutarTest {
             Log.i("UjiPutar", "subRapi kotak=$kotak jarakDasarDp=$jarakDasarDp " +
                 "atasRelatifDp=${(b.top - kotak.top) / kepadatan}")
             assertTrue("sub menimpa seek bar: jarakDasarDp=$jarakDasarDp",
-                jarakDasarDp >= 40f)
+                jarakDasarDp >= 44f)
             assertTrue("sub naik ke kontrol tengah: atas=${b.top} kotak=$kotak",
                 b.top - kotak.top > tinggiVideo / 2)
             val berkas = File(ctx.getExternalFilesDir(null), "sub-rapi.png")
@@ -160,8 +168,10 @@ class UjiPutarTest {
         val t0 = System.currentTimeMillis()
         val calon = runBlocking { Sumber.calon(id, episode) }
         Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
-        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }}")
+        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} bersih=${calon.map { it.bersih }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
+        // Anti sub ganda: semua calon tampil wajib bersih.
+        assertTrue("calon bersub menempel lolos id=$id", calon.all { it.bersih })
         var berhasil = false
         for (c in calon.take(4)) {
             val frame = AtomicBoolean(false)

@@ -102,6 +102,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import kotlinx.coroutines.launch
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 
 private fun Context.cariActivity(): Activity? {
     var c: Context? = this
@@ -217,7 +219,11 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     }
 
     LaunchedEffect(judul.id, episode) {
-        memuat = true; gagal = false; indeks = 0; posisi = 0
+        memuat = true; gagal = false; indeks = 0
+        // Posisi tersimpan + durasi katalog tampil seketika, bukan 0:00/0:00.
+        posisi = Simpanan.progresJudul(ctx, judul.id)
+            ?.takeIf { it.episode == episode }?.posisi ?: 0L
+        durasi = judul.durasiDetik * 1000L
         hostMati = emptySet(); sudahCariUlang = false; bingkai = false
         subId = Katalog.subIndonesia(judul.id, episode)
         pilihanSub = if (subId != null) "id" else "en"
@@ -241,12 +247,17 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 ?.firstOrNull { it.lang.startsWith("en") }?.url
             else -> null
         }
-        cues = if (url == null) emptyList() else withContext(Dispatchers.IO) {
+        val cacheId = if (pilihanSub == "id") Katalog.isiSubIndonesia(judul.id, episode) else null
+        cues = when {
+            cacheId != null -> Subtitel.parse(cacheId)
+            url == null -> emptyList()
+            else -> withContext(Dispatchers.IO) {
             runCatching {
                 Katalog.http.newCall(Request.Builder().url(url).build()).execute().use { r ->
                     if (r.isSuccessful) Subtitel.parse(r.body?.string() ?: "") else emptyList()
                 }
             }.getOrDefault(emptyList())
+            }
         }
     }
 
@@ -283,7 +294,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 pemilih.parameters = pemilih.buildUponParameters()
                     .setMaxVideoSize(1920, 1080).build()
             }
-            durasi = player.duration.coerceAtLeast(0)
+            // Durasi katalog tetap tampil sampai pemutar tahu durasi asli.
+            if (player.duration > 0) durasi = player.duration
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
             // 6 detik tanpa frame: ganti host, jangan menunggu lama.
@@ -298,6 +310,11 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         Box(Modifier.fillMaxWidth()
             .then(if (layarPenuh) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f))
             .background(Color.Black)) {
+            // Gambar langsung tampil: banner/poster dari cache selagi video
+            // disiapkan, hilang begitu frame pertama ter-render.
+            if (!bingkai) AsyncImage(judul.banner.ifBlank { judul.poster }, judul.judul,
+                Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (!bingkai) Box(Modifier.fillMaxSize().background(Color(0x66000000)))
             AndroidView(factory = { c ->
                 PlayerView(c).apply {
                     this.player = player; useController = false
@@ -338,7 +355,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 }
             }
-            if (!gagal) Row(Modifier.align(Alignment.Center),
+            if (!gagal && bingkai) Row(Modifier.align(Alignment.Center),
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Lingkaran(Icons.Filled.Replay10, 48) { player.seekTo((posisi - 10000).coerceAtLeast(0)) }
@@ -347,24 +364,29 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 }
                 Lingkaran(Icons.Filled.Forward10, 48) { player.seekTo(posisi + 10000) }
             }
-            Subtitel.cuePada(cues, posisi)?.let { cue ->
-                SubOverlay(cue.teks, layarPenuh, Modifier.align(Alignment.BottomCenter))
-            }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = 16.dp)) {
-                Slider(value = if (durasi > 0) posisi.toFloat() / durasi else 0f,
+            // Overlay hanya di stream bersih; stream bersub menempel tidak
+            // ditimpa overlay (sub ganda, laporan Your Name 1:12).
+            if (calon.getOrNull(indeks)?.bersih != false)
+                Subtitel.cuePada(cues, posisi)?.let { cue ->
+                    SubOverlay(cue.teks, layarPenuh, Modifier.align(Alignment.BottomCenter))
+                }
+            // Bar bawah kompak satu baris (waktu-seek-berikutnya) supaya
+            // sub duduk rapi di atasnya, tidak menimpa seek bar.
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("${waktu(posisi)} / ${if (durasi > 0) waktu(durasi) else "--:--"}",
+                    color = Putih, fontSize = 12.sp)
+                Slider(value = if (durasi > 0) (posisi.toFloat() / durasi).coerceIn(0f, 1f) else 0f,
                     onValueChange = { if (durasi > 0) player.seekTo((it * durasi).toLong()) },
+                    modifier = Modifier.weight(1f).height(36.dp),
                     colors = SliderDefaults.colors(thumbColor = Vermillion,
                         activeTrackColor = Vermillion, inactiveTrackColor = Color(0x66FFFFFF)))
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                    Text("${waktu(posisi)} / ${waktu(durasi)}", color = Putih, fontSize = 12.sp)
-                    Spacer(Modifier.weight(1f))
-                    if (episode < judul.jumlahEpisode) Row(
-                        Modifier.clickable { onEpisode(episode + 1) },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("Berikutnya", color = Putih, fontSize = 12.sp)
-                        Icon(Icons.Filled.SkipNext, null, tint = Putih, modifier = Modifier.size(18.dp))
-                    }
+                if (episode < judul.jumlahEpisode) Row(
+                    Modifier.clickable { onEpisode(episode + 1) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Berikutnya", color = Putih, fontSize = 12.sp)
+                    Icon(Icons.Filled.SkipNext, null, tint = Putih, modifier = Modifier.size(18.dp))
                 }
             }
             if (panel) PanelPengaturan(
@@ -406,8 +428,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
  * Overlay subtitle gaya aplikasi besar: tanpa latar hitam lebar,
  * teks putih ber-outline hitam tipis + bayangan halus, bawah tengah
  * tepat di atas seek bar, maks 2 baris, tidak menutupi kontrol tengah.
- * Jarak bawah potret 46dp (seek bar ±30dp dari bawah video 16:9);
- * sebelumnya 72dp + latar hitam naik menimpa kontrol (laporan pengguna).
+ * Jarak bawah potret 50dp: bar bawah kompak satu baris ±44dp, sub duduk
+ * tepat di atasnya tanpa menimpa seek bar (laporan Your Name 1:12) dan
+ * tanpa naik ke kontrol tengah (laporan sub latar hitam sebelumnya).
  */
 @Composable
 fun SubOverlay(teks: String, layarPenuh: Boolean, modifier: Modifier = Modifier) {
@@ -415,7 +438,7 @@ fun SubOverlay(teks: String, layarPenuh: Boolean, modifier: Modifier = Modifier)
     val tinggiBaris = if (layarPenuh) 25.sp else 20.sp
     Box(modifier.fillMaxWidth()
         .padding(horizontal = 28.dp)
-        .padding(bottom = if (layarPenuh) 56.dp else 46.dp),
+        .padding(bottom = if (layarPenuh) 58.dp else 50.dp),
         contentAlignment = Alignment.Center) {
         // Lapisan outline: teks yang sama digambar stroke hitam tipis.
         Text(teks, maxLines = 2, overflow = TextOverflow.Ellipsis,
