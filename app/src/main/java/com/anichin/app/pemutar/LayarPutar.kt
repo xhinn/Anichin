@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -19,13 +20,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -59,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,7 +76,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import com.anichin.app.data.Calon
@@ -84,7 +90,10 @@ import com.anichin.app.ui.Putih
 import com.anichin.app.ui.Tinta
 import com.anichin.app.ui.TintaLembut
 import com.anichin.app.ui.Vermillion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.Request
 import kotlinx.coroutines.launch
 
 private fun Context.cariActivity(): Activity? {
@@ -110,7 +119,15 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var durasi by remember { mutableLongStateOf(0L) }
     var layarPenuh by remember { mutableStateOf(false) }
     var bingkai by remember { mutableStateOf(false) }
-    val pemilih = remember { DefaultTrackSelector(ctx) }
+    var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
+    val pemilih = remember {
+        DefaultTrackSelector(ctx).apply {
+            parameters = buildUponParameters()
+                .setPreferredTextLanguage("id")
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+        }
+    }
     val player = remember {
         ExoPlayer.Builder(ctx).setTrackSelector(pemilih).build()
     }
@@ -120,11 +137,13 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         subId?.let {
             subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it))
                 .setMimeType(MimeTypes.TEXT_VTT).setLanguage("id").setLabel("Indonesia")
+                .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
                 .setSelectionFlags(if (pilihanSub == "id") C.SELECTION_FLAG_DEFAULT else 0).build()
         }
         c.subs.firstOrNull { it.lang.startsWith("en") }?.let {
             subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
                 .setMimeType(MimeTypes.TEXT_VTT).setLanguage("en").setLabel("English")
+                .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
                 .setSelectionFlags(
                     if (pilihanSub == "en" || (pilihanSub == "id" && subId == null))
                         C.SELECTION_FLAG_DEFAULT else 0).build()
@@ -135,7 +154,13 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         val pabrik = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0")
             .setDefaultRequestProperties(mapOf("Referer" to c.referer))
-        player.setMediaSource(HlsMediaSource.Factory(pabrik).createMediaSource(item), posisiAwal)
+        // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
+        // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
+        pemilih.parameters = pemilih.buildUponParameters()
+            .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off")
+            .build()
+        player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), posisiAwal)
         player.prepare(); player.playWhenReady = true
         bingkai = false
     }
@@ -158,6 +183,24 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             posisi = awal
             siapkan(calon[0], awal)
             memuat = false
+        }
+    }
+
+    // Overlay subtitle: ambil VTT terpilih, gambar cue mengikuti posisi.
+    LaunchedEffect(pilihanSub, subId, indeks, calon) {
+        val url = when (pilihanSub) {
+            "id" -> subId ?: calon.getOrNull(indeks)?.subs
+                ?.firstOrNull { it.lang.startsWith("en") }?.url
+            "en" -> calon.getOrNull(indeks)?.subs
+                ?.firstOrNull { it.lang.startsWith("en") }?.url
+            else -> null
+        }
+        cues = if (url == null) emptyList() else withContext(Dispatchers.IO) {
+            runCatching {
+                Katalog.http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                    if (r.isSuccessful) Subtitel.parse(r.body?.string() ?: "") else emptyList()
+                }
+            }.getOrDefault(emptyList())
         }
     }
 
@@ -207,6 +250,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             AndroidView(factory = { c ->
                 PlayerView(c).apply {
                     this.player = player; useController = false
+                    subtitleView?.visibility = View.GONE
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 }
@@ -246,6 +290,17 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 }
                 Lingkaran(Icons.Filled.Forward10, 48) { player.seekTo(posisi + 10000) }
             }
+            Subtitel.cuePada(cues, posisi)?.let { cue ->
+                Box(Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 72.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xB3000000))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text(cue.teks, color = Putih, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        lineHeight = 21.sp)
+                }
+            }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 16.dp)) {
                 Slider(value = if (durasi > 0) posisi.toFloat() / durasi else 0f,
@@ -271,7 +326,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     calon.getOrNull(indeks)?.let { siapkan(it, posisi) }
                 },
                 onCalon = { i -> panel = false; gantiCalon(i) },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp))
         }
         if (!layarPenuh) Column(Modifier.padding(20.dp)) {
             Text(judul.judul, style = MaterialTheme.typography.titleLarge)
@@ -316,8 +371,9 @@ private fun Lingkaran(ikon: androidx.compose.ui.graphics.vector.ImageVector,
 private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
                             pilihanSub: String, onSub: (String) -> Unit,
                             onCalon: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xF21A1611))
-        .padding(16.dp)) {
+    Column(modifier.widthIn(min = 200.dp, max = 240.dp).heightIn(max = 300.dp)
+        .clip(RoundedCornerShape(18.dp)).background(Color(0xFA1A1611))
+        .verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Subtitle", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         BarisPanel("Indonesia", pilihanSub == "id" && subAdaId) { onSub("id") }
         if (!subAdaId) Text("Indonesia belum tersedia untuk episode ini",

@@ -10,7 +10,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.anichin.app.pemutar.Subtitel
+import okhttp3.Request
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,8 +58,23 @@ class UjiPutarTest {
         val subId = runBlocking { Katalog.subIndonesia(34572, 1) }
         Log.i("UjiPutar", "subIndonesia=$subId")
         assertTrue("sub Indonesia Black Clover belum ada", subId != null)
+        // Naruto Shippuden ep1: laporan pengguna sub tidak tampil di 1:59.
+        // VTT Indonesia wajib ada, cue pada 2:34 wajib terbaca overlay.
+        val subNaruto = runBlocking { Katalog.subIndonesia(1735, 1) }
+        Log.i("UjiPutar", "subNaruto=$subNaruto")
+        assertTrue("sub Indonesia Naruto belum ada", subNaruto != null)
+        val vtt = runBlocking {
+            Katalog.http.newCall(Request.Builder().url(subNaruto!!).build())
+                .execute().use { it.body?.string() ?: "" }
+        }
+        val cues = Subtitel.parse(vtt)
+        val cue154 = Subtitel.cuePada(cues, 154_000)
+        Log.i("UjiPutar", "naruto cues=${cues.size} cue154=${cue154?.teks}")
+        assertTrue("cue Naruto kosong", cues.size > 100)
+        assertTrue("cue 2:34 tidak ada", cue154 != null)
         ActivityScenario.launch(MainActivity::class.java).use { sk ->
             sk.onActivity { aktivitas = it }
+            putar(ctx, 1735, 1, subNaruto, aktivitas, lompatKe = 154_000)
             putar(ctx, 34572, 1, subId, aktivitas)
             val kedua = katalog.first { "tren" in it.baris && it.id != 34572 }
             putar(ctx, kedua.id, 1, null, aktivitas)
@@ -64,7 +82,7 @@ class UjiPutarTest {
         if (false) putar(ctx, 34572, 1, subId, null)
     }
 
-    private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?) {
+    private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?, lompatKe: Long = 0L) {
         val calon = runBlocking { Sumber.calon(id, episode) }
         Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
@@ -74,7 +92,12 @@ class UjiPutarTest {
             val latch = CountDownLatch(1)
             lateinit var player: ExoPlayer
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                player = ExoPlayer.Builder(ctx).build()
+                val pemilih = DefaultTrackSelector(ctx).apply {
+                    parameters = buildUponParameters()
+                        .setPreferredTextLanguage("id")
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+                }
+                player = ExoPlayer.Builder(ctx).setTrackSelector(pemilih).build()
                 aktivitas?.let { act ->
                     val pv = androidx.media3.ui.PlayerView(act)
                     pv.player = player; pv.useController = false
@@ -94,26 +117,30 @@ class UjiPutarTest {
                     .setSubtitleConfigurations(subs).build()
                 val pabrik = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0")
                     .setDefaultRequestProperties(mapOf("Referer" to c.referer))
-                player.setMediaSource(HlsMediaSource.Factory(pabrik).createMediaSource(item))
+                player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), lompatKe)
                 player.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { frame.set(true) }
                     override fun onPlayerError(error: PlaybackException) { latch.countDown() }
                 })
                 player.prepare(); player.playWhenReady = true
             }
-            val batas = System.currentTimeMillis() + 45000
+            val batas = System.currentTimeMillis() + 90000
             var posisi = 0L
+            var trekTeksTerpilih = false
             while (System.currentTimeMillis() < batas) {
                 Thread.sleep(500)
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     posisi = player.currentPosition
+                    trekTeksTerpilih = player.currentTracks.groups.any { g ->
+                        g.type == C.TRACK_TYPE_TEXT && g.isSelected
+                    }
                 }
-                if (frame.get() && posisi > 2000) break
+                if (frame.get() && posisi > lompatKe + 2000) break
                 if (latch.count == 0L) break
             }
-            Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi")
+            Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih")
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player.release() }
-            if (frame.get() && posisi > 2000) { berhasil = true; break }
+            if (frame.get() && posisi > lompatKe + 2000 && (subId == null || trekTeksTerpilih)) { berhasil = true; break }
         }
         assertTrue("tidak ada calon yang mengalir id=$id", berhasil)
     }
