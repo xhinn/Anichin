@@ -17,22 +17,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build APK
         run: ./gradlew assembleDebug --stacktrace
-      - name: Siapkan APK rilis
+      - name: Siapkan APK
         run: |
-          mkdir -p rilis
-          cp app/build/outputs/apk/debug/app-debug.apk rilis/Anichin-1.0.0.apk
-          ls -lh rilis/
+          mkdir -p keluaran
+          cp app/build/outputs/apk/debug/app-debug.apk keluaran/Anichin-1.0.0.apk
+          ls -lh keluaran/
       - uses: actions/upload-artifact@v4
         with:
           name: Anichin-1.0.0
-          path: rilis/Anichin-1.0.0.apk
+          path: keluaran/Anichin-1.0.0.apk
           if-no-files-found: error
-      - name: Terbitkan rilis
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete v1.0.0 --yes --cleanup-tag || true
-          gh release create v1.0.0 rilis/Anichin-1.0.0.apk --title "Anichin 1.0.0" --notes "Anichin 1.0.0 - anime dan donghua sub Indonesia, video bersih."
   uji-putar:
     name: Uji putar emulator
     runs-on: ubuntu-latest
