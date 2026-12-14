@@ -1,0 +1,68 @@
+package com.anichin.app.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Katalog dan aturan Anichin di alamat Pages sendiri, terpisah dari Animekit. */
+object Katalog {
+    const val PAGES = "https://anichin-23w.pages.dev"
+    @Volatile var basisSumber = "https://tsukuyomi.tv"
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun muat(ctx: Context): List<Judul> = withContext(Dispatchers.IO) {
+        val berkas = File(ctx.filesDir, "katalog.json")
+        // Aturan jarak jauh: alamat sumber bisa diganti tanpa APK baru.
+        runCatching {
+            val r = http.newCall(Request.Builder().url("$PAGES/aturan.json").build()).execute()
+            if (r.isSuccessful) {
+                val o = JSONObject(r.body?.string() ?: "")
+                o.optString("sumber").takeIf { it.startsWith("https://") }?.let { basisSumber = it }
+            }
+        }
+        val segar = runCatching {
+            val r = http.newCall(Request.Builder().url("$PAGES/katalog.json").build()).execute()
+            if (r.isSuccessful) r.body?.string() else null
+        }.getOrNull()
+        val teks = when {
+            !segar.isNullOrBlank() -> { berkas.writeText(segar); segar }
+            berkas.exists() -> berkas.readText()
+            else -> ""
+        }
+        if (teks.isBlank()) return@withContext emptyList()
+        val arr = JSONObject(teks).optJSONArray("judul") ?: return@withContext emptyList()
+        val hasil = mutableListOf<Judul>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            hasil += Judul(
+                id = o.optInt("id"), judul = o.optString("judul"),
+                romaji = o.optString("romaji"), poster = o.optString("poster"),
+                banner = o.optString("banner"), skor = o.optDouble("skor"),
+                tahun = o.optInt("tahun"), episode = o.optInt("episode"),
+                genre = o.optJSONArray("genre")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
+                status = o.optString("status"), format = o.optString("format"),
+                sinopsis = o.optString("sinopsis"),
+                baris = o.optJSONArray("baris")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
+            )
+        }
+        hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() }
+            .distinctBy { it.id }
+    }
+
+    /** Sub Indonesia hasil terjemahan di cache Pages; null bila belum ada. */
+    suspend fun subIndonesia(id: Int, episode: Int): String? = withContext(Dispatchers.IO) {
+        val url = "$PAGES/sub/$id/$episode.vtt"
+        runCatching {
+            val r = http.newCall(Request.Builder().url(url).head().build()).execute()
+            if (r.isSuccessful) url else null
+        }.getOrNull()
+    }
+}

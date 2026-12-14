@@ -1,0 +1,46 @@
+package com.anichin.app.data
+
+data class Judul(
+    val id: Int,
+    val judul: String,
+    val romaji: String = "",
+    val poster: String = "",
+    val banner: String = "",
+    val skor: Double = 0.0,
+    val tahun: Int = 0,
+    val episode: Int = 0,
+    val genre: List<String> = emptyList(),
+    val status: String = "",
+    val format: String = "",
+    val sinopsis: String = "",
+    val baris: List<String> = emptyList(),
+) {
+    val jumlahEpisode: Int get() = if (episode > 0) episode else 1
+}
+
+data class SubBerkas(val lang: String, val url: String)
+
+data class Calon(
+    val url: String,
+    val referer: String,
+    val label: String,
+    val tinggi: Int = 0,
+    val subs: List<SubBerkas> = emptyList(),
+    val dub: Boolean = false,
+)
+
+fun labelGenre(g: String): String = when (g) {
+    "Action" -> "Aksi"; "Adventure" -> "Petualangan"; "Comedy" -> "Komedi"
+    "Drama" -> "Drama"; "Fantasy" -> "Fantasi"; "Horror" -> "Horor"
+    "Mystery" -> "Misteri"; "Romance" -> "Romantis"; "Sci-Fi" -> "Fiksi Ilmiah"
+    "Slice of Life" -> "Kehidupan"; "Sports" -> "Olahraga"
+    "Supernatural" -> "Supernatural"; "Thriller" -> "Thriller"
+    "Award Winning" -> "Pemenang Penghargaan"; "Suspense" -> "Tegang"
+    else -> g
+}
+
+fun labelStatus(s: String): String = when (s.uppercase()) {
+    "FINISHED" -> "Selesai"; "RELEASING" -> "Sedang Tayang"
+    "NOT_YET_RELEASED" -> "Belum Tayang"; "CANCELLED" -> "Dibatalkan"
+    else -> s.lowercase().replaceFirstChar { it.uppercase() }
+}

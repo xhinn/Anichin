@@ -1,0 +1,111 @@
+package com.anichin.app
+
+import android.net.Uri
+import android.util.Log
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.anichin.app.data.Katalog
+import com.anichin.app.data.Sumber
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@UnstableApi
+@RunWith(AndroidJUnit4::class)
+class UjiPutarTest {
+
+    @Test
+    fun berandaPenuhDanPutarJudulNyata() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val katalog = runBlocking { Katalog.muat(ctx) }
+        Log.i("UjiPutar", "katalog=${katalog.size} tren=${katalog.count { "tren" in it.baris }} " +
+            "donghua=${katalog.count { "donghua" in it.baris }}")
+        assertTrue("katalog kosong", katalog.size >= 40)
+        assertTrue("donghua kosong", katalog.any { "donghua" in it.baris })
+        assertTrue("duplikat", katalog.distinctBy { it.id }.size == katalog.size)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            assertTrue("Sedang Tren tidak tampil",
+                device.wait(Until.hasObject(By.text("Sedang Tren")), 60000))
+            assertTrue("Donghua tidak tampil",
+                device.wait(Until.hasObject(By.text("Donghua")), 30000))
+            Log.i("UjiPutar", "beranda penuh tren+donghua tampil")
+        }
+
+        // Black Clover ep1: sub Indonesia cache Pages + frame + posisi maju.
+        val subId = runBlocking { Katalog.subIndonesia(34572, 1) }
+        Log.i("UjiPutar", "subIndonesia=$subId")
+        assertTrue("sub Indonesia Black Clover belum ada", subId != null)
+        putar(ctx, 34572, 1, subId)
+        // Judul kedua dari katalog tren.
+        val kedua = katalog.first { "tren" in it.baris && it.id != 34572 }
+        putar(ctx, kedua.id, 1, null)
+    }
+
+    private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?) {
+        val calon = runBlocking { Sumber.calon(id, episode) }
+        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }}")
+        assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
+        var berhasil = false
+        for (c in calon.take(4)) {
+            val frame = AtomicBoolean(false)
+            val latch = CountDownLatch(1)
+            lateinit var player: ExoPlayer
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                player = ExoPlayer.Builder(ctx).build()
+                val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
+                subId?.let {
+                    subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it))
+                        .setMimeType(MimeTypes.TEXT_VTT).setLanguage("id")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+                }
+                c.subs.firstOrNull { it.lang.startsWith("en") }?.let {
+                    subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
+                        .setMimeType(MimeTypes.TEXT_VTT).setLanguage("en").build()
+                }
+                val item = MediaItem.Builder().setUri(c.url)
+                    .setSubtitleConfigurations(subs).build()
+                val pabrik = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0")
+                    .setDefaultRequestProperties(mapOf("Referer" to c.referer))
+                player.setMediaSource(HlsMediaSource.Factory(pabrik).createMediaSource(item))
+                player.addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() { frame.set(true) }
+                    override fun onPlayerError(error: PlaybackException) { latch.countDown() }
+                })
+                player.prepare(); player.playWhenReady = true
+            }
+            val batas = System.currentTimeMillis() + 45000
+            var posisi = 0L
+            while (System.currentTimeMillis() < batas) {
+                Thread.sleep(500)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    posisi = player.currentPosition
+                }
+                if (frame.get() && posisi > 2000) break
+                if (latch.count == 0L) break
+            }
+            Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi")
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { player.release() }
+            if (frame.get() && posisi > 2000) { berhasil = true; break }
+        }
+        assertTrue("tidak ada calon yang mengalir id=$id", berhasil)
+    }
+}

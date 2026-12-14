@@ -1,0 +1,344 @@
+package com.anichin.app.pemutar
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.view.ViewGroup
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.PlayerView
+import com.anichin.app.data.Calon
+import com.anichin.app.data.Judul
+import com.anichin.app.data.Katalog
+import com.anichin.app.data.Progres
+import com.anichin.app.data.Simpanan
+import com.anichin.app.data.Sumber
+import com.anichin.app.ui.Krem
+import com.anichin.app.ui.Putih
+import com.anichin.app.ui.Tinta
+import com.anichin.app.ui.TintaLembut
+import com.anichin.app.ui.Vermillion
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private fun Context.cariActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) { if (c is Activity) return c; c = c.baseContext }
+    return null
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var calon by remember { mutableStateOf<List<Calon>>(emptyList()) }
+    var indeks by remember { mutableIntStateOf(0) }
+    var memuat by remember { mutableStateOf(true) }
+    var gagal by remember { mutableStateOf(false) }
+    var subId by remember { mutableStateOf<String?>(null) }
+    var pilihanSub by remember { mutableStateOf("id") }
+    var panel by remember { mutableStateOf(false) }
+    var main by remember { mutableStateOf(false) }
+    var posisi by remember { mutableLongStateOf(0L) }
+    var durasi by remember { mutableLongStateOf(0L) }
+    var layarPenuh by remember { mutableStateOf(false) }
+    var bingkai by remember { mutableStateOf(false) }
+    val pemilih = remember { DefaultTrackSelector(ctx) }
+    val player = remember {
+        ExoPlayer.Builder(ctx).setTrackSelector(pemilih).build()
+    }
+
+    fun siapkan(c: Calon, posisiAwal: Long) {
+        val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
+        subId?.let {
+            subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it))
+                .setMimeType(MimeTypes.TEXT_VTT).setLanguage("id").setLabel("Indonesia")
+                .setSelectionFlags(if (pilihanSub == "id") C.SELECTION_FLAG_DEFAULT else 0).build()
+        }
+        c.subs.firstOrNull { it.lang.startsWith("en") }?.let {
+            subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
+                .setMimeType(MimeTypes.TEXT_VTT).setLanguage("en").setLabel("English")
+                .setSelectionFlags(
+                    if (pilihanSub == "en" || (pilihanSub == "id" && subId == null))
+                        C.SELECTION_FLAG_DEFAULT else 0).build()
+        }
+        if (pilihanSub == "off") subs.clear()
+        val item = MediaItem.Builder().setUri(c.url)
+            .setSubtitleConfigurations(subs).build()
+        val pabrik = DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0")
+            .setDefaultRequestProperties(mapOf("Referer" to c.referer))
+        player.setMediaSource(HlsMediaSource.Factory(pabrik).createMediaSource(item), posisiAwal)
+        player.prepare(); player.playWhenReady = true
+        bingkai = false
+    }
+
+    fun gantiCalon(berikutnya: Int) {
+        if (berikutnya >= calon.size) { gagal = true; memuat = false; return }
+        indeks = berikutnya
+        siapkan(calon[berikutnya], posisi)
+    }
+
+    LaunchedEffect(judul.id, episode) {
+        memuat = true; gagal = false; indeks = 0; posisi = 0
+        subId = Katalog.subIndonesia(judul.id, episode)
+        pilihanSub = if (subId != null) "id" else "en"
+        calon = Sumber.calon(judul.id, episode)
+        if (calon.isEmpty()) { gagal = true; memuat = false }
+        else {
+            val awal = Simpanan.progresJudul(ctx, judul.id)
+                ?.takeIf { it.episode == episode }?.posisi ?: 0L
+            posisi = awal
+            siapkan(calon[0], awal)
+            memuat = false
+        }
+    }
+
+    DisposableEffect(player) {
+        val pendengar = object : Player.Listener {
+            override fun onIsPlayingChanged(p: Boolean) { main = p }
+            override fun onRenderedFirstFrame() { bingkai = true }
+            override fun onPlayerError(error: PlaybackException) {
+                // Gagal langsung ganti calon berikutnya, tidak mengulang tautan mati.
+                gantiCalon(indeks + 1)
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED &&
+                    Simpanan.pengaturan(ctx, "otomatis") &&
+                    episode < judul.jumlahEpisode) onEpisode(episode + 1)
+            }
+        }
+        player.addListener(pendengar)
+        onDispose {
+            if (posisi > 0) Simpanan.simpanProgres(ctx,
+                Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
+            player.removeListener(pendengar); player.release()
+            ctx.cariActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        var macetSejak = 0L
+        while (true) {
+            delay(500)
+            posisi = player.currentPosition.coerceAtLeast(0)
+            durasi = player.duration.coerceAtLeast(0)
+            if (posisi > 3000) Simpanan.simpanProgres(ctx,
+                Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
+            // 10 detik tanpa frame: ganti host.
+            if (!bingkai && calon.isNotEmpty() && !gagal) {
+                macetSejak += 500
+                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1) }
+            } else macetSejak = 0
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(if (layarPenuh) Color.Black else Krem)) {
+        Box(Modifier.fillMaxWidth()
+            .then(if (layarPenuh) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f))
+            .background(Color.Black)) {
+            AndroidView(factory = { c ->
+                PlayerView(c).apply {
+                    this.player = player; useController = false
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                }
+            }, Modifier.fillMaxSize())
+            if (memuat || (!bingkai && !gagal && calon.isNotEmpty()))
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Putih)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Memuat video…", color = Putih, fontSize = 13.sp)
+                }
+            if (gagal) Column(Modifier.align(Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Episode ini belum bisa diputar.", color = Putih, fontWeight = FontWeight.Bold)
+                Text("Coba episode lain atau kembali lagi nanti.", color = Color(0xFFCCCCCC),
+                    fontSize = 13.sp)
+            }
+            // Kontrol
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Lingkaran(Icons.AutoMirrored.Filled.ArrowBack) { onKembali() }
+                Spacer(Modifier.weight(1f))
+                Lingkaran(Icons.Filled.Settings) { panel = !panel }
+                Spacer(Modifier.size(10.dp))
+                Lingkaran(if (layarPenuh) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen) {
+                    layarPenuh = !layarPenuh
+                    ctx.cariActivity()?.requestedOrientation = if (layarPenuh)
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+            Row(Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Lingkaran(Icons.Filled.Replay10, 48) { player.seekTo((posisi - 10000).coerceAtLeast(0)) }
+                Lingkaran(if (main) Icons.Filled.Pause else Icons.Filled.PlayArrow, 64) {
+                    if (main) player.pause() else player.play()
+                }
+                Lingkaran(Icons.Filled.Forward10, 48) { player.seekTo(posisi + 10000) }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = 16.dp)) {
+                Slider(value = if (durasi > 0) posisi.toFloat() / durasi else 0f,
+                    onValueChange = { if (durasi > 0) player.seekTo((it * durasi).toLong()) },
+                    colors = SliderDefaults.colors(thumbColor = Vermillion,
+                        activeTrackColor = Vermillion, inactiveTrackColor = Color(0x66FFFFFF)))
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text("${waktu(posisi)} / ${waktu(durasi)}", color = Putih, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    if (episode < judul.jumlahEpisode) Row(
+                        Modifier.clickable { onEpisode(episode + 1) },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Berikutnya", color = Putih, fontSize = 12.sp)
+                        Icon(Icons.Filled.SkipNext, null, tint = Putih, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (panel) PanelPengaturan(
+                calon = calon, indeks = indeks, subAdaId = subId != null,
+                pilihanSub = pilihanSub,
+                onSub = { p ->
+                    pilihanSub = p; panel = false
+                    calon.getOrNull(indeks)?.let { siapkan(it, posisi) }
+                },
+                onCalon = { i -> panel = false; gantiCalon(i) },
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+        }
+        if (!layarPenuh) Column(Modifier.padding(20.dp)) {
+            Text(judul.judul, style = MaterialTheme.typography.titleLarge)
+            Text("Episode $episode dari ${judul.jumlahEpisode}",
+                style = MaterialTheme.typography.bodySmall, color = TintaLembut)
+            Spacer(Modifier.height(16.dp))
+            Text("Episode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            val eps = (1..judul.jumlahEpisode).toList()
+            LazyVerticalGrid(GridCells.Fixed(5),
+                Modifier.height(((eps.size + 4) / 5 * 62).dp.coerceAtMost(360.dp)),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(eps) { ep ->
+                    Box(Modifier.height(52.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (ep == episode) Vermillion else Putih)
+                        .clickable { if (ep != episode) onEpisode(ep) }, Alignment.Center) {
+                        Text(ep.toString(), fontWeight = FontWeight.Bold,
+                            color = if (ep == episode) Putih else Tinta)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun waktu(ms: Long): String {
+    val d = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(d / 60, d % 60)
+}
+
+@Composable
+private fun Lingkaran(ikon: androidx.compose.ui.graphics.vector.ImageVector,
+                      ukuran: Int = 42, onKlik: () -> Unit) {
+    Box(Modifier.size(ukuran.dp).clip(CircleShape).background(Color(0x59000000))
+        .clickable { onKlik() }, Alignment.Center) {
+        Icon(ikon, null, tint = Putih, modifier = Modifier.size((ukuran * 0.55).dp))
+    }
+}
+
+@Composable
+private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
+                            pilihanSub: String, onSub: (String) -> Unit,
+                            onCalon: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xF21A1611))
+        .padding(16.dp)) {
+        Text("Subtitle", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        BarisPanel("Indonesia", pilihanSub == "id" && subAdaId) { onSub("id") }
+        if (!subAdaId) Text("Indonesia belum tersedia untuk episode ini",
+            color = Color(0xFFAAAAAA), fontSize = 11.sp)
+        BarisPanel("English", pilihanSub == "en" || (pilihanSub == "id" && !subAdaId)) { onSub("en") }
+        BarisPanel("Tanpa Subtitle", pilihanSub == "off") { onSub("off") }
+        Spacer(Modifier.height(10.dp))
+        Text("Kualitas & Audio", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        calon.take(8).forEachIndexed { i, c ->
+            BarisPanel((if (c.dub) "Dub · " else "Sub · ") + c.label, i == indeks) { onCalon(i) }
+        }
+    }
+}
+
+@Composable
+private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
+    Row(Modifier.clickable { onKlik() }.padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(teks, color = if (aktif) Putih else Color(0xFFCCCCCC), fontSize = 13.sp,
+            fontWeight = if (aktif) FontWeight.Bold else FontWeight.Normal)
+        if (aktif) Icon(Icons.Filled.Check, null, tint = Vermillion,
+            modifier = Modifier.size(16.dp).padding(start = 4.dp))
+    }
+}
