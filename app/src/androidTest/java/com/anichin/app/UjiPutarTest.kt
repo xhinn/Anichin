@@ -100,6 +100,14 @@ class UjiPutarTest {
             assertTrue("sub Indonesia A Silent Voice belum ada", subSilent != null)
             putar(ctx, 28851, 1, subSilent, aktivitas, lompatKe = 306_000)
             putar(ctx, 1735, 1, subNaruto, aktivitas, lompatKe = 154_000)
+            // FMA + Naruto: sub ganda di laporan pengguna 2026-12-15,
+            // calon wajib bersih terbukti (bukan encode menempel).
+            val subFma = runBlocking { Katalog.subIndonesia(5114, 1) }
+            assertTrue("sub Indonesia FMA belum ada", subFma != null)
+            putar(ctx, 5114, 1, subFma, aktivitas, lompatKe = 24_000)
+            val subNarutoE1 = runBlocking { Katalog.subIndonesia(20, 1) }
+            assertTrue("sub Indonesia Naruto belum ada", subNarutoE1 != null)
+            putar(ctx, 20, 1, subNarutoE1, aktivitas, lompatKe = 19_000)
             putar(ctx, 34572, 1, subId, aktivitas)
             val kedua = katalog.first { "tren" in it.baris && it.id != 34572 }
             putar(ctx, kedua.id, 1, null, aktivitas)
@@ -168,7 +176,7 @@ class UjiPutarTest {
         val t0 = System.currentTimeMillis()
         val calon = runBlocking { Sumber.calon(id, episode) }
         Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
-        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} bersih=${calon.map { it.bersih }}")
+        Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} server=${calon.map { it.server }} bersih=${calon.map { it.bersih }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
         // Anti sub ganda: semua calon tampil wajib bersih.
         assertTrue("calon bersub menempel lolos id=$id", calon.all { it.bersih })

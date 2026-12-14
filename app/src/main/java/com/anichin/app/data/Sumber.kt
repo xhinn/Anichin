@@ -156,21 +156,34 @@ object Sumber {
                     val ref = headers["Referer"] ?: (Katalog.basisSumber + "/")
                     headers.putIfAbsent("Referer", ref)
                     val namaPenyedia = penyedia.optString("provider")
-                    // Bersih: ada sub terpisah, atau icarus (terbukti frame
-                    // bersih). anikoto/kickassanime/aniwaves tanpa sub
-                    // terpisah = sub menempel, overlay Indonesia jadi ganda
-                    // (Your Name 1:12, laporan pengguna 2026-12-14).
-                    val bersih = subs.isNotEmpty() || namaPenyedia == "icarus"
+                    val namaServer = st.optString("server")
+                    // Bersih terbukti frame detik dialog (audit 2026-12-15),
+                    // BUKAN metadata: icarus encode-2 sub Inggrisnya
+                    // MENEMPEL walau penyedianya sama (FMA 0:24, Naruto
+                    // 0:19, laporan pengguna); encode-3 sub bersih,
+                    // encode-1 dub bersih. anikoto bersub terpisah bersih,
+                    // tanpa sub terpisah menempel (Your Name/A Silent
+                    // Voice); dub anikoto bersih; HD-1 tidak terbukti (frame hijau). Penyedia lain tidak
+                    // terbukti bersih, dibuang.
+                    val encode = Regex("""(?:icarus-|cloudflare-|direct-)(\d+)""")
+                        .find(namaServer)?.groupValues?.get(1)?.toIntOrNull()
+                    val bersih = when (namaPenyedia) {
+                        "icarus" -> encode == 3 || (dub && encode == 1)
+                        "anikoto" -> namaServer != "HD-1" && (subs.isNotEmpty() || dub)
+                        else -> false
+                    }
                     mentah += Calon(url, ref, if (dub) "Dub" else "Sub",
                         subs = subs, dub = dub, headers = headers,
-                        penyedia = namaPenyedia, bersih = bersih)
+                        penyedia = namaPenyedia, server = namaServer,
+                        bersih = bersih)
                 }
             }
         }
         val semuaUnik = mentah.distinctBy { it.url }
-        // Sub ganda tidak boleh terjadi: bila ada calon bersih, calon
-        // bersub menempel dibuang seluruhnya, bukan sekadar ditaruh belakang.
-        val unik = semuaUnik.filter { it.bersih }.ifEmpty { semuaUnik }
+        // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
+        // boleh diputar. Tanpa calon bersih, gagal jujur, jangan putar
+        // stream bersub menempel di bawah overlay Indonesia.
+        val unik = semuaUnik.filter { it.bersih }
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
         val lolos = coroutineScope {
             val kanal = Channel<Calon>(Channel.UNLIMITED)

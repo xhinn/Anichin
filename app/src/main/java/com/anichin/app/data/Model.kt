@@ -39,9 +39,10 @@ data class Calon(
     val cepatMs: Long = Long.MAX_VALUE,
     // Penyedia di belakang layar; tidak pernah tampil ke penonton.
     val penyedia: String = "",
-    // Bersih = video tanpa sub menempel. Terbukti frame: penyedia dengan
-    // sub terpisah bersih; icarus bersih; anikoto tanpa sub terpisah
-    // sub Inggrisnya menempel (Your Name/A Silent Voice, laporan pengguna).
+    // Server/encode di belakang layar; tidak pernah tampil ke penonton.
+    val server: String = "",
+    // Bersih = video tanpa sub menempel, terbukti frame detik dialog
+    // (audit 2026-12-15). Bukan dari metadata sub terpisah saja.
     val bersih: Boolean = true,
 )
 
