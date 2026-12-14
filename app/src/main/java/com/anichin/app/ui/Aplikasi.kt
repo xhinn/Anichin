@@ -59,8 +59,10 @@ import coil.compose.AsyncImage
 import com.anichin.app.data.Judul
 import com.anichin.app.data.Katalog
 import com.anichin.app.data.Simpanan
+import com.anichin.app.data.Sumber
 import com.anichin.app.data.labelGenre
 import com.anichin.app.pemutar.LayarPutar
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 private data class TabNav(val label: String, val ikon: ImageVector)
@@ -80,6 +82,7 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
     var detail by remember { mutableStateOf<Judul?>(null) }
     var putar by remember { mutableStateOf<Pair<Judul, Int>?>(null) }
     LaunchedEffect(Unit) {
+        launch { Sumber.hangatkan() }
         katalog = Katalog.muat(ctx)
         if (bukaIdAwal > 0) katalog?.firstOrNull { it.id == bukaIdAwal }?.let {
             putar = it to episodeAwal

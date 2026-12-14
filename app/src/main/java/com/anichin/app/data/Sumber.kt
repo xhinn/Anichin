@@ -65,6 +65,13 @@ object Sumber {
         terbungkus = Base64.encodeToString(cipher.wrap(kunci), Base64.NO_WRAP)
     }
 
+    /** Hangatkan sesi enkripsi sejak Beranda, supaya ketuk episode tidak
+     *  menunggu csrf+kunci (penyebab calon pertama 10 detik di emulator). */
+    suspend fun hangatkan() = withContext(Dispatchers.IO) {
+        runCatching { siapkan() }
+        Unit
+    }
+
     private fun tanya(path: String): JSONObject {
         siapkan()
         val basis = Katalog.basisSumber

@@ -110,7 +110,7 @@ class UjiPutarTest {
                 act.setContent {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                         .semantics { contentDescription = "kotak-video" }
-                        .background(Color.DarkGray)) {
+                        .background(Color(0xFF444444))) {
                         SubOverlay(teks, layarPenuh = false,
                             Modifier.align(Alignment.BottomCenter))
                     }
