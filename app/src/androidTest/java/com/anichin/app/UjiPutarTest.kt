@@ -22,6 +22,18 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.anichin.app.data.Katalog
 import com.anichin.app.data.Sumber
+import com.anichin.app.pemutar.SubOverlay
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -80,6 +92,60 @@ class UjiPutarTest {
             putar(ctx, kedua.id, 1, null, aktivitas)
         }
         if (false) putar(ctx, 34572, 1, subId, null)
+    }
+
+    @Test
+    fun gayaSubRapiDiAtasSeekBar() {
+        // Laporan pengguna: sub berlatar hitam lebar menutupi kontrol.
+        // Gambar SubOverlay asli di kotak video 16:9, periksa posisinya.
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val teks = "Kita akhirnya... sampai sejauh ini!"
+        ActivityScenario.launch(MainActivity::class.java).use { sk ->
+            sk.onActivity { act ->
+                act.setContent {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .semantics { contentDescription = "kotak-video" }
+                        .background(Color.DarkGray)) {
+                        SubOverlay(teks, layarPenuh = false,
+                            Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+            }
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            assertTrue("sub tidak tampil",
+                device.wait(Until.hasObject(By.text(teks)), 30000))
+            val lapisan = device.findObjects(By.text(teks))
+            val kotak = device.findObject(By.desc("kotak-video")).visibleBounds
+            val lebarLayar = kotak.width()
+            val tinggiVideo = kotak.height()
+            val kepadatan = ctx.resources.displayMetrics.density
+            val b = lapisan.first().visibleBounds
+            Log.i("UjiPutar", "subRapi lapisan=${lapisan.size} bounds=$b " +
+                "lebarLayar=$lebarLayar tinggiVideo=$tinggiVideo density=$kepadatan")
+            // Dua lapisan (outline + isi) sejajar persis.
+            assertTrue("lapisan sub tidak dua", lapisan.size == 2)
+            assertTrue("lapisan sub tidak sejajar",
+                lapisan.all { it.visibleBounds == b })
+            // Tengah horizontal: margin kiri dan kanan hampir sama.
+            val marginKiri = b.left - kotak.left
+            val marginKanan = kotak.right - b.right
+            assertTrue("sub tidak di tengah: $marginKiri vs $marginKanan",
+                kotlin.math.abs(marginKiri - marginKanan) <= 4 * kepadatan)
+            // Di atas seek bar: dasar sub minimal 40dp di atas dasar video,
+            // dan tidak naik ke tengah video (kontrol tengah).
+            val jarakDasarDp = (kotak.bottom - b.bottom) / kepadatan
+            Log.i("UjiPutar", "subRapi kotak=$kotak jarakDasarDp=$jarakDasarDp " +
+                "atasRelatifDp=${(b.top - kotak.top) / kepadatan}")
+            assertTrue("sub menimpa seek bar: jarakDasarDp=$jarakDasarDp",
+                jarakDasarDp >= 40f)
+            assertTrue("sub naik ke kontrol tengah: atas=${b.top} kotak=$kotak",
+                b.top - kotak.top > tinggiVideo / 2)
+            val berkas = File(ctx.getExternalFilesDir(null), "sub-rapi.png")
+            device.takeScreenshot(berkas)
+            Log.i("UjiPutar", "subRapi screenshot=${berkas.absolutePath} " +
+                "ukuran=${berkas.length()}")
+            assertTrue("screenshot sub kosong", berkas.length() > 0)
+        }
     }
 
     private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?, lompatKe: Long = 0L) {

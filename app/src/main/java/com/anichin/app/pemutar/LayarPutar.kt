@@ -61,10 +61,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -302,15 +308,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 Lingkaran(Icons.Filled.Forward10, 48) { player.seekTo(posisi + 10000) }
             }
             Subtitel.cuePada(cues, posisi)?.let { cue ->
-                Box(Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 72.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xB3000000))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(cue.teks, color = Putih, fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                        lineHeight = 21.sp)
-                }
+                SubOverlay(cue.teks, layarPenuh, Modifier.align(Alignment.BottomCenter))
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(horizontal = 16.dp)) {
@@ -361,6 +359,36 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 }
             }
         }
+    }
+}
+
+/**
+ * Overlay subtitle gaya aplikasi besar: tanpa latar hitam lebar,
+ * teks putih ber-outline hitam tipis + bayangan halus, bawah tengah
+ * tepat di atas seek bar, maks 2 baris, tidak menutupi kontrol tengah.
+ * Jarak bawah potret 46dp (seek bar ±30dp dari bawah video 16:9);
+ * sebelumnya 72dp + latar hitam naik menimpa kontrol (laporan pengguna).
+ */
+@Composable
+fun SubOverlay(teks: String, layarPenuh: Boolean, modifier: Modifier = Modifier) {
+    val ukuran = if (layarPenuh) 19.sp else 15.sp
+    val tinggiBaris = if (layarPenuh) 25.sp else 20.sp
+    Box(modifier.fillMaxWidth()
+        .padding(horizontal = 28.dp)
+        .padding(bottom = if (layarPenuh) 56.dp else 46.dp),
+        contentAlignment = Alignment.Center) {
+        // Lapisan outline: teks yang sama digambar stroke hitam tipis.
+        Text(teks, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = TextStyle(color = Color.Black, fontSize = ukuran,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                lineHeight = tinggiBaris,
+                drawStyle = Stroke(width = 3f, join = StrokeJoin.Round)))
+        // Lapisan isi: putih dengan bayangan halus supaya terbaca di gambar terang.
+        Text(teks, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = TextStyle(color = Putih, fontSize = ukuran,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                lineHeight = tinggiBaris,
+                shadow = Shadow(Color(0xCC000000), Offset(0f, 2f), blurRadius = 4f)))
     }
 }
 
