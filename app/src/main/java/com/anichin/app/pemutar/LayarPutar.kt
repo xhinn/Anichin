@@ -121,10 +121,12 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var layarPenuh by remember { mutableStateOf(false) }
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
+    var batasDiangkat by remember { mutableStateOf(false) }
     val pemilih = remember {
         DefaultTrackSelector(ctx).apply {
             parameters = buildUponParameters()
                 .setPreferredTextLanguage("id")
+                .setMaxVideoSize(1280, 720)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
@@ -236,6 +238,11 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
+            if (posisi > 10_000 && !batasDiangkat) {
+                batasDiangkat = true
+                pemilih.parameters = pemilih.buildUponParameters()
+                    .setMaxVideoSize(1920, 1080).build()
+            }
             durasi = player.duration.coerceAtLeast(0)
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
