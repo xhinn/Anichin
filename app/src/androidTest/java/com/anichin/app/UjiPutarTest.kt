@@ -83,7 +83,9 @@ class UjiPutarTest {
     }
 
     private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?, lompatKe: Long = 0L) {
+        val t0 = System.currentTimeMillis()
         val calon = runBlocking { Sumber.calon(id, episode) }
+        Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
         Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
         var berhasil = false
@@ -138,7 +140,7 @@ class UjiPutarTest {
                 if (frame.get() && posisi > lompatKe + 2000) break
                 if (latch.count == 0L) break
             }
-            Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih")
+            Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih waktuFrameMs=${System.currentTimeMillis() - t0}")
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player.release() }
             if (frame.get() && posisi > lompatKe + 2000 && (subId == null || trekTeksTerpilih)) { berhasil = true; break }
         }

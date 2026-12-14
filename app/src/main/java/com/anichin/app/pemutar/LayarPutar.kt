@@ -75,6 +75,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -129,7 +130,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         }
     }
     val player = remember {
-        ExoPlayer.Builder(ctx).setTrackSelector(pemilih).build()
+        ExoPlayer.Builder(ctx).setTrackSelector(pemilih)
+            .setLoadControl(DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build())
+            .build()
     }
 
     fun siapkan(c: Calon, posisiAwal: Long) {

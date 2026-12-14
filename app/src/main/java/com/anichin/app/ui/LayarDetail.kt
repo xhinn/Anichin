@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +53,18 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.anichin.app.data.Judul
 import com.anichin.app.data.Simpanan
+import com.anichin.app.data.Sumber
 import com.anichin.app.data.labelGenre
 import com.anichin.app.data.labelStatus
 
 @Composable
 fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     val ctx = LocalContext.current
+    // Pra-ambil calon + segmen pertama selagi penonton membaca detail.
+    LaunchedEffect(judul.id) {
+        val ep = Simpanan.progresJudul(ctx, judul.id)?.episode ?: 1
+        Sumber.praAmbil(judul.id, ep)
+    }
     var favorit by remember { mutableStateOf(judul.id in Simpanan.favorit(ctx)) }
     val progres = remember { Simpanan.progresJudul(ctx, judul.id) }
     Column(Modifier.fillMaxSize().background(Krem).verticalScroll(rememberScrollState())) {

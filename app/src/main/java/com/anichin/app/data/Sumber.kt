@@ -12,6 +12,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import java.security.KeyFactory
 import java.security.SecureRandom
 import java.security.spec.MGF1ParameterSpec
@@ -34,6 +35,8 @@ object Sumber {
     @Volatile private var csrf: String? = null
     @Volatile private var kunci: SecretKey? = null
     @Volatile private var terbungkus: String? = null
+    // Cache calon 5 menit: pra-ambil di Detail membuat ketuk Putar langsung jalan.
+    private val cacheCalon = mutableMapOf<String, Pair<Long, List<Calon>>>()
 
     private fun ambilTeks(url: String): String {
         val r = Katalog.http.newCall(Request.Builder().url(url)
@@ -99,6 +102,11 @@ object Sumber {
 
     /** Semua calon untuk satu episode, sudah divalidasi dan diurutkan terbaik dulu. */
     suspend fun calon(id: Int, episode: Int): List<Calon> = withContext(Dispatchers.IO) {
+        val kunciCache = "$id/$episode"
+        synchronized(cacheCalon) {
+            cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
+                ?.let { return@withContext it.second }
+        }
         val hasil = runCatching {
             tanya("/api/miruro/all-sources?anilistId=$id&episode=$episode")
         }.getOrNull() ?: run {
@@ -129,12 +137,18 @@ object Sumber {
         val tervalidasi = coroutineScope {
             unik.map { c -> async(Dispatchers.IO) { validasi(c) } }.awaitAll()
         }.filterNotNull()
-        // Sub dulu, kualitas tertinggi dulu; dub tetap tersedia di panel audio.
-        tervalidasi.sortedWith(compareBy<Calon> { it.dub }.thenByDescending { it.tinggi })
+        // Sub dulu, 720p dulu supaya frame pertama cepat (1080 menyusul di panel).
+        val urut = tervalidasi.sortedWith(
+            compareBy<Calon> { it.dub }
+                .thenBy { when (it.tinggi) { 720 -> 0; 1080 -> 1; 480 -> 2; else -> 3 } })
+        synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
+        urut
     }
 
     private fun validasi(c: Calon): Calon? = runCatching {
-        val r = Katalog.http.newCall(Request.Builder().url(c.url)
+        // Host lambat tidak boleh menahan semua calon: batas 5 detik per calon.
+        val klien = Katalog.http.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
+        val r = klien.newCall(Request.Builder().url(c.url)
             .header("User-Agent", UA).header("Referer", c.referer).build()).execute()
         val teks = r.body?.string() ?: ""
         if (!r.isSuccessful || !teks.contains("#EXTM3U")) return null
@@ -170,5 +184,35 @@ object Sumber {
             }.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() }
                 .distinctBy { it.id }
         }.getOrDefault(emptyList())
+    }
+
+    /** Pra-ambil saat Detail dibuka: calon tersimpan di cache + segmen pertama
+     *  calon teratas dihangatkan di CDN, jadi ketuk Putar langsung frame. */
+    suspend fun praAmbil(id: Int, episode: Int) {
+        val teratas = runCatching { calon(id, episode).firstOrNull() }.getOrNull() ?: return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+                fun teks(url: String): String = klien.newCall(Request.Builder().url(url)
+                    .header("User-Agent", UA).header("Referer", teratas.referer).build())
+                    .execute().use { it.body?.string() ?: "" }
+                val master = teks(teratas.url)
+                val varian = master.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                val urlVarian = when {
+                    varian == null -> teratas.url
+                    varian.startsWith("http") -> varian
+                    else -> teratas.url.substringBeforeLast("/") + "/" + varian
+                }
+                val daftar = if (urlVarian == teratas.url) master else teks(urlVarian)
+                val segmen = daftar.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                    ?: return@runCatching
+                val urlSegmen = if (segmen.startsWith("http")) segmen
+                    else urlVarian.substringBeforeLast("/") + "/" + segmen
+                klien.newCall(Request.Builder().url(urlSegmen)
+                    .header("User-Agent", UA).header("Referer", teratas.referer)
+                    .header("Range", "bytes=0-262143").build())
+                    .execute().use { it.body?.bytes() }
+            }
+        }
     }
 }
