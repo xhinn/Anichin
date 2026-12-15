@@ -222,7 +222,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 val baru = Sumber.calon(judul.id, episode,
                     kecualiHost = hostMati, paksaSegar = true,
                     cadanganId = judul.cadanganId,
-                    cadanganRute = judul.cadanganRute)
+                    cadanganRute = judul.cadanganRute,
+                    bersihTambahan = judul.bersihTambahan,
+                    tolakPenyedia = judul.tolakPenyedia,
+                    cadanganEpisode = judul.cadanganEpisode)
                 memuat = false
                 if (baru.isEmpty()) gagal = true
                 else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
@@ -236,7 +239,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             val baru = Sumber.calon(judul.id, episode,
                 kecualiHost = hostMati, paksaSegar = true,
                     cadanganId = judul.cadanganId,
-                    cadanganRute = judul.cadanganRute)
+                    cadanganRute = judul.cadanganRute,
+                    bersihTambahan = judul.bersihTambahan,
+                    tolakPenyedia = judul.tolakPenyedia,
+                    cadanganEpisode = judul.cadanganEpisode)
             memuat = false
             if (baru.isEmpty()) gagal = true
             else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
@@ -253,7 +259,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         subId = Katalog.subIndonesia(judul.id, episode)
         pilihanSub = if (subId != null) "id" else "en"
         calon = Sumber.calon(judul.id, episode, cadanganId = judul.cadanganId,
-            cadanganRute = judul.cadanganRute)
+            cadanganRute = judul.cadanganRute,
+            bersihTambahan = judul.bersihTambahan,
+            tolakPenyedia = judul.tolakPenyedia,
+            cadanganEpisode = judul.cadanganEpisode)
         if (calon.isEmpty()) { gagal = true; memuat = false }
         else {
             val awal = Simpanan.progresJudul(ctx, judul.id)
