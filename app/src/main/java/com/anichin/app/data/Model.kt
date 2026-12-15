@@ -21,6 +21,16 @@ data class Judul(
     val cadanganId: Int = 0,
     // Rute bootstrap cadangan bila bukan settlar/<id>, mis. anilist/<id>.
     val cadanganRute: String = "",
+    // Pengecualian penyedia per judul dari katalog Pages (gerbang frame
+    // detik dialog per judul, 2026-12-15): penyedia di sini terbukti
+    // bersih khusus judul ini walau aturan umum menolaknya.
+    val bersihTambahan: List<String> = emptyList(),
+    // Penyedia yang ditolak khusus judul ini (mis. durasi/sinkron salah),
+    // mengalahkan aturan umum dan bersihTambahan.
+    val tolakPenyedia: List<String> = emptyList(),
+    // Episode yang boleh memakai sumber cadangan; kosong = semua episode
+    // (perilaku lama). Di luar daftar, cadangan tidak dicoba sama sekali.
+    val cadanganEpisode: List<Int> = emptyList(),
 ) {
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
     // Hanya episode bersub Indonesia yang tampil.
