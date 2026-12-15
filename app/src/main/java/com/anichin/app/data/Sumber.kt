@@ -121,8 +121,14 @@ object Sumber {
     suspend fun calon(id: Int, episode: Int,
                       kecualiHost: Set<String> = emptySet(),
                       paksaSegar: Boolean = false,
-                      cadanganId: Int = 0, cadanganRute: String = ""): List<Calon> = withContext(Dispatchers.IO) {
-        val kunciCache = "$id/$episode"
+                      cadanganId: Int = 0, cadanganRute: String = "",
+                      bersihTambahan: List<String> = emptyList(),
+                      tolakPenyedia: List<String> = emptyList(),
+                      cadanganEpisode: List<Int> = emptyList()): List<Calon> = withContext(Dispatchers.IO) {
+        // Pengecualian per judul ikut kunci cache: katalog berubah,
+        // calon lama dengan aturan lama tidak boleh terpakai lagi.
+        val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
+            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}"
         if (!paksaSegar && kecualiHost.isEmpty()) synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
                 ?.let { return@withContext it.second }
@@ -131,12 +137,15 @@ object Sumber {
         // ditinggal sesudah batas, tidak menahan calon yang sudah siap.
         val mentah = coroutineScope {
             val utama = async(Dispatchers.IO) {
-                withTimeoutOrNull(6000) { mentahUtama(id, episode, kecualiHost) }
+                withTimeoutOrNull(6000) {
+                    mentahUtama(id, episode, kecualiHost, bersihTambahan, tolakPenyedia)
+                }
                     ?: emptyList()
             }
             val cadangan = async(Dispatchers.IO) {
                 withTimeoutOrNull(8000) {
-                    mentahCadangan(id, episode, cadanganId, cadanganRute, kecualiHost)
+                    mentahCadangan(id, episode, cadanganId, cadanganRute, kecualiHost,
+                        tolakPenyedia, cadanganEpisode)
                 } ?: emptyList()
             }
             utama.await() + cadangan.await()
@@ -177,7 +186,9 @@ object Sumber {
     /** Calon sumber utama (belum divalidasi); hanya encode terbukti bersih
      *  yang ditandai bersih, sisanya dibuang di calon(). */
     private fun mentahUtama(id: Int, episode: Int,
-                            kecualiHost: Set<String>): List<Calon> {
+                            kecualiHost: Set<String>,
+                            bersihTambahan: List<String> = emptyList(),
+                            tolakPenyedia: List<String> = emptyList()): List<Calon> {
         val hasil = runCatching {
             tanya("/api/miruro/all-sources?anilistId=$id&episode=$episode")
         }.getOrNull() ?: run {
@@ -219,9 +230,16 @@ object Sumber {
                     // terbukti bersih, dibuang.
                     val encode = Regex("""(?:icarus-|cloudflare-|direct-)(\d+)""")
                         .find(namaServer)?.groupValues?.get(1)?.toIntOrNull()
-                    val bersih = when (namaPenyedia) {
-                        "icarus" -> encode == 3 || (dub && encode == 1)
-                        "anikoto" -> namaServer != "HD-1" && (subs.isNotEmpty() || dub)
+                    // Pengecualian per judul dari katalog (gerbang frame
+                    // per judul): tolakPenyedia mengalahkan semuanya;
+                    // bersihTambahan bersih khusus judul ini. Syarat
+                    // .m3u8 di atas tetap wajib untuk keduanya.
+                    val bersih = when {
+                        namaPenyedia in tolakPenyedia -> false
+                        namaPenyedia in bersihTambahan -> true
+                        namaPenyedia == "icarus" -> encode == 3 || (dub && encode == 1)
+                        namaPenyedia == "anikoto" ->
+                            namaServer != "HD-1" && (subs.isNotEmpty() || dub)
                         else -> false
                     }
                     mentah += Calon(url, ref, if (dub) "Dub" else "Sub",
@@ -260,7 +278,15 @@ object Sumber {
      */
     private fun mentahCadangan(id: Int, episode: Int, cadanganId: Int,
                                cadanganRute: String,
-                               kecualiHost: Set<String>): List<Calon> {
+                               kecualiHost: Set<String>,
+                               tolakPenyedia: List<String> = emptyList(),
+                               cadanganEpisode: List<Int> = emptyList()): List<Calon> {
+        // Cadangan hanya episode yang disiapkan katalog (mis. timing
+        // episode lain meleset dari sub Indonesia): di luar daftar,
+        // tanpa calon cadangan sama sekali. Kosong = semua episode.
+        if (cadanganEpisode.isNotEmpty() && episode !in cadanganEpisode) {
+            return emptyList()
+        }
         val basis = Katalog.basisCadangan
         val hdrSitus = mapOf("Referer" to "$basis/", "Origin" to basis)
         // Gerbang frame: cadangan hanya untuk judul yang ID-nya disiapkan
@@ -335,7 +361,7 @@ object Sumber {
             ?.let { headers["X-Settlar-Key-Proof"] = it }
         return listOf(Calon(url, embedUrl, "Sub", subs = subs, dub = false,
             headers = headers, penyedia = "cadangan", server = "soft",
-            bersih = true, cadangan = true))
+            bersih = "cadangan" !in tolakPenyedia, cadangan = true))
     }
 
     private fun permintaan(c: Calon, url: String, range: Boolean = false): Request {
@@ -419,10 +445,15 @@ object Sumber {
 
     /** Pra-ambil saat Detail dibuka: calon tersimpan di cache + segmen pertama
      *  calon teratas dihangatkan di CDN, jadi ketuk Putar langsung frame. */
-    suspend fun praAmbil(id: Int, episode: Int, cadanganId: Int = 0, cadanganRute: String = "") {
+    suspend fun praAmbil(id: Int, episode: Int, cadanganId: Int = 0, cadanganRute: String = "",
+                         bersihTambahan: List<String> = emptyList(),
+                         tolakPenyedia: List<String> = emptyList(),
+                         cadanganEpisode: List<Int> = emptyList()) {
         // Sub Indonesia diunduh sekalian selagi penonton di Detail.
         runCatching { Katalog.subIndonesia(id, episode) }
-        val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute).firstOrNull() }.getOrNull() ?: return
+        val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
+            bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
+            cadanganEpisode = cadanganEpisode).firstOrNull() }.getOrNull() ?: return
         withContext(Dispatchers.IO) {
             runCatching {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
