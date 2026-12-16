@@ -134,6 +134,27 @@ class UjiPutarTest {
     }
 
     @Test
+    fun sumberSubMenempelGerbangKatalog() {
+        // Animekompi gerbang katalog+slug: calon yang muncul wajib
+        // subMenempel (overlay mati), tidak pernah bersih ber-overlay,
+        // maks 1080p. Tanpa slug/gerbang tidak dicoba sama sekali
+        // (donghua-nya sub ganda, haram bocor).
+        val calonKompi = runBlocking {
+            Sumber.calon(34572, 23, bersihTambahan = listOf("animekompi"),
+                kompiSlug = "black-clover-sub-indo") }
+        Log.i("UjiPutar", "kompi calon=${calonKompi.size} " +
+            "penyedia=${calonKompi.map { it.penyedia }} " +
+            "label=${calonKompi.map { it.label }} " +
+            "menempel=${calonKompi.map { it.subMenempel }}")
+        assertTrue("calon sub menempel tampil bersih",
+            calonKompi.filter { it.penyedia == "animekompi" }
+                .all { it.subMenempel && !it.bersih && it.tinggi <= 1080 })
+        val tanpaGerbang = runBlocking { Sumber.calon(34572, 23) }
+        assertTrue("sumber sub menempel bocor tanpa gerbang katalog",
+            tanpaGerbang.none { it.penyedia == "animekompi" })
+    }
+
+    @Test
     fun gayaSubRapiDiAtasSeekBar() {
         // Laporan pengguna: sub berlatar hitam lebar menutupi kontrol.
         // Gambar SubOverlay asli di kotak video 16:9, periksa posisinya.

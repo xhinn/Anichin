@@ -31,6 +31,10 @@ data class Judul(
     // Episode yang boleh memakai sumber cadangan; kosong = semua episode
     // (perilaku lama). Di luar daftar, cadangan tidak dicoba sama sekali.
     val cadanganEpisode: List<Int> = emptyList(),
+    // Slug judul di sumber sub Indonesia menempel (Animekompi);
+    // kosong = sumber itu tidak dicoba. Hanya diisi katalog sesudah
+    // gerbang frame detik dialog per judul (donghua-nya sub ganda).
+    val kompiSlug: String = "",
 ) {
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
     // Hanya episode bersub Indonesia yang tampil.
@@ -74,6 +78,11 @@ data class Calon(
     // Selaras terbukti: offset diketahui (termasuk 0) dari intro konsisten.
     // Calon tidak terbukti tidak boleh menang atas calon selaras.
     val selaras: Boolean = true,
+    // Sub Indonesia sudah menempel di video: overlay wajib mati untuk
+    // calon ini, kalau tidak sub jadi ganda. Calon begini bersih=false
+    // (ada sub menempel) tapi tetap boleh diputar karena subnya
+    // tunggal Indonesia terbukti frame per judul.
+    val subMenempel: Boolean = false,
 )
 
 fun labelGenre(g: String): String = when (g) {

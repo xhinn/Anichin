@@ -128,11 +128,13 @@ object Sumber {
                       bersihTambahan: List<String> = emptyList(),
                       tolakPenyedia: List<String> = emptyList(),
                       cadanganEpisode: List<Int> = emptyList(),
-                      judulTeks: String = "", donghua: Boolean = false): List<Calon> = withContext(Dispatchers.IO) {
+                      judulTeks: String = "", donghua: Boolean = false,
+                      kompiSlug: String = ""): List<Calon> = withContext(Dispatchers.IO) {
         // Pengecualian per judul ikut kunci cache: katalog berubah,
         // calon lama dengan aturan lama tidak boleh terpakai lagi.
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
-            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}"
+            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}" +
+            "/$kompiSlug"
         if (!paksaSegar && kecualiHost.isEmpty()) synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
                 ?.let { return@withContext it.second }
@@ -169,6 +171,12 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
+            val kompi = async(Dispatchers.IO) {
+                withTimeoutOrNull(15000) {
+                    mentahKompi(episode, kompiSlug, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             val hasilUtama = utama.await()
             // Cadangan lambat tidak boleh menahan calon utama yang siap
             // (4 langkah berurutan di 4G bisa >8 dtk); beri tenggang 2 dtk.
@@ -182,13 +190,18 @@ object Sumber {
             val hasilMega = if (hasilUtama.any { it.bersih })
                 withTimeoutOrNull(2000) { megaplay.await() } ?: emptyList()
             else megaplay.await()
-            hasilUtama + hasilMega + hasilAnikage + hasilCadangan
+            val hasilKompi = if (hasilUtama.any { it.bersih })
+                withTimeoutOrNull(2000) { kompi.await() } ?: emptyList()
+            else kompi.await()
+            hasilUtama + hasilMega + hasilAnikage + hasilCadangan + hasilKompi
         }
         val semuaUnik = mentah.distinctBy { it.url }
         // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
-        // boleh diputar. Tanpa calon bersih, gagal jujur, jangan putar
-        // stream bersub menempel di bawah overlay Indonesia.
-        val unik = semuaUnik.filter { it.bersih }
+        // boleh diputar, ditambah calon sub Indonesia menempel tunggal
+        // terbukti frame per judul (overlay mati untuk calon itu).
+        // Tanpa keduanya, gagal jujur, jangan putar stream bersub
+        // menempel di bawah overlay Indonesia.
+        val unik = semuaUnik.filter { it.bersih || it.subMenempel }
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
         val lolos = coroutineScope {
             val kanal = Channel<Calon>(Channel.UNLIMITED)
@@ -220,6 +233,7 @@ object Sumber {
         // sub Indonesia akan meleset dari audio (Black Clover ep23).
         val urut = lolos.sortedWith(
             compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+                .thenBy { it.subMenempel }
                 .thenBy { it.cadangan }.thenBy { it.cepatMs })
         if (urut.isNotEmpty() && kecualiHost.isEmpty())
             synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
@@ -229,7 +243,7 @@ object Sumber {
         // dicoba pemutar satu per satu, gagal langsung ganti. Menyerah
         // di sini membuat episode hidup tampil gagal total.
         unik.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
-            .thenBy { it.cadangan }).take(8)
+            .thenBy { it.subMenempel }.thenBy { it.cadangan }).take(8)
     }
 
     /** Calon sumber utama (belum divalidasi); hanya encode terbukti bersih
@@ -619,6 +633,121 @@ object Sumber {
             bersih = "cadangan" !in tolakPenyedia, cadangan = true))
     }
 
+    private fun ambilTeksHeader(url: String, headers: Map<String, String>): String? =
+        runCatching {
+            val b = Request.Builder().url(url).header("User-Agent", UA)
+            headers.forEach { (k, v) -> b.header(k, v) }
+            Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+                .newCall(b.build()).execute().use { r ->
+                    if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull()
+
+    /**
+     * Pintu stream cepat (sumber ketiga, pilot lolos frame 2026-12-16:
+     * Black Clover, Naruto Shippuden, donghua Immortal King S2 bersih
+     * sub terpisah, selarasan audio LOLOS, maks 1080p pilihan nyata).
+     * Pola: stream/ani/<idAniList>/<ep>/sub (wajib Referer situs
+     * pemutar, tanpa itu Error 410) -> data-id -> getSources -> field
+     * enc terenkripsi AES-256-CBC kunci statis JS pemutar publiknya ->
+     * master HLS + trek VTT terpisah. Master/segmen/VTT wajib Referer
+     * basis pintu ini. Bersih hanya bila gerbang katalog per judul
+     * ("megaplay" di bersihTambahan) atau berkasnya sama persis dengan
+     * calon anikoto bersih (diangkat di calon()); encode donghua lain
+     * bisa sub Mandarin menempel (Soul Land gugur pilot).
+     */
+    /**
+     * Sumber sub Indonesia menempel (keempat, pilot lolos frame anime
+     * Jepang 2026-12-16: sub Indonesia tunggal tanpa watermark/promo,
+     * MP4 langsung; donghua-nya sub Indo+Mandarin bertumpuk = haram).
+     * Hanya dicoba bila katalog menyiapkan slug judul DAN gerbang frame
+     * per judul ("animekompi" di bersihTambahan); tanpa itu tidak
+     * pernah dicoba, donghua tidak bisa bocor. Overlay wajib mati
+     * untuk calon ini (subMenempel). Jalur berkas langsung saja:
+     * unduhan Pixeldrain/MP4 per kualitas + embed Blogger (ekstraksi
+     * googlevideo satu IP dengan pemutar di HP penonton).
+     */
+    private fun mentahKompi(episode: Int, kompiSlug: String,
+                            kecualiHost: Set<String>,
+                            bersihTambahan: List<String>,
+                            tolakPenyedia: List<String>): List<Calon> {
+        if (kompiSlug.isBlank() || "animekompi" !in bersihTambahan ||
+            "animekompi" in tolakPenyedia) return emptyList()
+        val basis = Katalog.basisKompi
+        val hdr = mapOf("Referer" to "$basis/", "Origin" to basis)
+        val detail = ambilJson("$basis/api/anime/$kompiSlug", hdr)
+            ?: return emptyList()
+        val eps = detail.optJSONArray("episodes") ?: return emptyList()
+        var slugEp = ""
+        for (i in 0 until eps.length()) {
+            val e = eps.optJSONObject(i) ?: continue
+            if (e.optInt("number") == episode) { slugEp = e.optString("slug"); break }
+        }
+        if (slugEp.isBlank()) return emptyList()
+        val ep = ambilJson("$basis/api/episodes/$slugEp", hdr) ?: return emptyList()
+        val hasil = mutableListOf<Calon>()
+        fun tambah(url: String, tinggi: Int) {
+            if (url.isBlank() || tinggi > 1080) return
+            if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) return
+            if (hasil.any { it.url == url }) return
+            hasil += Calon(url, "$basis/",
+                if (tinggi > 0) "${tinggi}p" else "Sub",
+                tinggi = tinggi, subs = emptyList(), dub = false,
+                headers = mapOf("Referer" to "$basis/"),
+                penyedia = "animekompi", server = "mp4",
+                bersih = false, cadangan = true, selaras = false,
+                subMenempel = true)
+        }
+        // Unduhan per kualitas: kumpulkan tautan berkas langsung dari
+        // seluruh struktur downloads (bentuk bersarang bisa berubah).
+        fun telusuri(o: Any?, tinggiInduk: Int) {
+            when (o) {
+                is JSONObject -> {
+                    val q = Regex("""(\d{3,4})p""").find(
+                        o.optString("quality") + " " + o.optString("label") +
+                        " " + o.optString("resolution"))?.groupValues?.get(1)
+                        ?.toIntOrNull() ?: tinggiInduk
+                    o.keys().forEach { k -> telusuri(o.opt(k), q) }
+                }
+                is JSONArray -> for (i in 0 until o.length()) telusuri(o.opt(i), tinggiInduk)
+                is String -> {
+                    val pd = Regex("""pixeldrain\.com/u/([A-Za-z0-9]+)""").find(o)
+                    when {
+                        pd != null -> tambah(
+                            "https://pixeldrain.com/api/file/${pd.groupValues[1]}", tinggiInduk)
+                        o.contains(".mp4") && o.startsWith("http") -> tambah(o, tinggiInduk)
+                    }
+                }
+            }
+        }
+        telusuri(ep.optJSONArray("downloads"), 0)
+        // Embed Blogger: ekstrak googlevideo di HP penonton (satu IP
+        // dengan pemutar; dari IP lain tautan ini 403).
+        val sources = ep.optJSONArray("sources")
+        if (sources != null) for (i in 0 until sources.length()) {
+            val s = sources.optJSONObject(i) ?: continue
+            val u = s.optString("url")
+            if (!u.contains("blogger.com/video.g")) continue
+            val tinggiLabel = Regex("""(\d{3,4})p""").find(
+                s.optString("quality") + " " + s.optString("label"))
+                ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val html = ambilTeksHeader(u, hdr) ?: continue
+            Regex("""https://[^\s"'\\]+googlevideo\.com/videoplayback[^\s"'\\]+""")
+                .findAll(html.replace("\\u0026", "&").replace("\\/", "/"))
+                .forEach { m ->
+                    val gv = m.value.replace("&amp;", "&")
+                    val itag = Regex("""[?&]itag=(\d+)""").find(gv)
+                        ?.groupValues?.get(1)?.toIntOrNull()
+                    val tinggi = when (itag) {
+                        37 -> 1080; 22 -> 720; 18 -> 360
+                        else -> tinggiLabel
+                    }
+                    if (itag == 18 || itag == 22 || itag == 37) tambah(gv, tinggi)
+                }
+        }
+        // Kualitas nyata tertinggi dulu, maks 3 calon berkas.
+        return hasil.sortedByDescending { it.tinggi }.take(3)
+    }
+
     private fun permintaan(c: Calon, url: String, range: Boolean = false): Request {
         val b = Request.Builder().url(url).header("User-Agent", UA)
         c.headers.forEach { (k, v) -> b.header(k, v) }
@@ -640,6 +769,16 @@ object Sumber {
         val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
         fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null }
+        // Calon berkas MP4 langsung (sub menempel): validasi Range awal,
+        // bukan playlist. Tinggi/label dari metadata sumber dipertahankan.
+        if (c.subMenempel || c.url.contains(".mp4") ||
+            c.url.contains("pixeldrain.com/api/file/") ||
+            c.url.contains("googlevideo.com/videoplayback")) {
+            val okMp4 = klien.newCall(permintaan(c, c.url, range = true))
+                .execute().use { r -> r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0 }
+            if (!okMp4) return null
+            return c.copy(cepatMs = System.currentTimeMillis() - t0)
+        }
         val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") && !it.contains("copy-notice") } ?: return null
         // Semua varian nyata master (maks 1080p) untuk panel kualitas;
         // varian di atas 1080p tidak ditampilkan dan tidak dipilih.
@@ -708,19 +847,26 @@ object Sumber {
                          bersihTambahan: List<String> = emptyList(),
                          tolakPenyedia: List<String> = emptyList(),
                          cadanganEpisode: List<Int> = emptyList(),
-                         judulTeks: String = "", donghua: Boolean = false) {
+                         judulTeks: String = "", donghua: Boolean = false,
+                         kompiSlug: String = "") {
         // Sub Indonesia diunduh sekalian selagi penonton di Detail.
         runCatching { Katalog.subIndonesia(id, episode) }
         val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
             bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
             cadanganEpisode = cadanganEpisode, judulTeks = judulTeks,
-            donghua = donghua).firstOrNull() }.getOrNull() ?: return
+            donghua = donghua, kompiSlug = kompiSlug).firstOrNull() }.getOrNull() ?: return
         withContext(Dispatchers.IO) {
             runCatching {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
                 fun teks(url: String): String =
                     klien.newCall(permintaan(teratas, url))
                         .execute().use { it.body?.string() ?: "" }
+                if (teratas.subMenempel) {
+                    // Berkas MP4: hangatkan Range awal saja, bukan playlist.
+                    klien.newCall(permintaan(teratas, teratas.url, range = true))
+                        .execute().use { it.body?.bytes() }
+                    return@runCatching
+                }
                 val master = teks(teratas.url)
                 val varian = master.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }
                 val urlVarian = when {

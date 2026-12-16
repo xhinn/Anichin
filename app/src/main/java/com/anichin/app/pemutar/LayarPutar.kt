@@ -167,6 +167,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
 
     fun siapkan(c: Calon, posisiAwal: Long) {
         val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
+        // Sub Indonesia sudah menempel di video: tanpa konfigurasi sub
+        // sampingan sama sekali, apa pun pilihan penonton (sub ganda).
+        if (!c.subMenempel) {
         subId?.let {
             subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it))
                 .setMimeType(MimeTypes.TEXT_VTT).setLanguage("id").setLabel("Indonesia")
@@ -182,6 +185,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                         C.SELECTION_FLAG_DEFAULT else 0).build()
         }
         if (pilihanSub == "off") subs.clear()
+        }
         val item = MediaItem.Builder().setUri(c.url)
             .setSubtitleConfigurations(subs).build()
         // Semua header penyedia ikut (Referer + Origin); tanpa Origin
@@ -204,7 +208,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         kualitasJalan = 0
         pemilih.parameters = pemilih.buildUponParameters()
             .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off")
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setMaxVideoSize(
                 if (kualitasPilih > 0) 1920 else 1280,
@@ -242,7 +246,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
-                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris,
+                    kompiSlug = judul.kompiSlug)
                 memuat = false
                 if (baru.isEmpty()) gagal = true
                 else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
@@ -260,7 +265,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
-                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris,
+                    kompiSlug = judul.kompiSlug)
             // Semua host sudah dikecualikan tapi tetap kosong: coba sekali
             // lagi tanpa pengecualian, host bisa pulih.
             val akhir = if (baru.isEmpty() && hostMati.isNotEmpty()) {
@@ -270,7 +276,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
-                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris,
+                    kompiSlug = judul.kompiSlug)
             } else baru
             memuat = false
             if (akhir.isEmpty()) gagal = true
@@ -307,7 +314,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
-                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris,
+                    kompiSlug = judul.kompiSlug)
         if (calon.isEmpty()) { gagal = true; memuat = false }
         else {
             val awal = Simpanan.progresJudul(ctx, judul.id)
@@ -320,6 +328,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
 
     // Overlay subtitle: ambil VTT terpilih, gambar cue mengikuti posisi.
     LaunchedEffect(pilihanSub, subId, indeks, calon) {
+        // Calon sub menempel: overlay mati, cue tidak dimuat sama sekali.
+        if (calon.getOrNull(indeks)?.subMenempel == true) {
+            cues = emptyList(); return@LaunchedEffect
+        }
         val url = when (pilihanSub) {
             "id" -> subId ?: calon.getOrNull(indeks)?.subs
                 ?.firstOrNull { it.lang.startsWith("en") }?.url
@@ -477,7 +489,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             }
             // Overlay hanya di stream bersih; stream bersub menempel tidak
             // ditimpa overlay (sub ganda, laporan Your Name 1:12).
-            if (calon.getOrNull(indeks)?.bersih != false)
+            if (calon.getOrNull(indeks)?.let { it.bersih && !it.subMenempel } == true)
                 // Cue Indonesia digeser mengikuti timeline calon terpilih;
                 // cue Inggris milik calon itu sendiri tidak digeser.
                 Subtitel.cuePada(cues, posisi -
@@ -540,6 +552,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     }
     if (panel) PanelPengaturan(
         calon = calon, indeks = indeks, subAdaId = subId != null,
+        subMenempel = calon.getOrNull(indeks)?.subMenempel == true,
         pilihanSub = pilihanSub,
         onSub = { p ->
             pilihanSub = p; panel = false
@@ -604,6 +617,7 @@ private fun Lingkaran(ikon: androidx.compose.ui.graphics.vector.ImageVector,
 
 @Composable
 private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
+                            subMenempel: Boolean = false,
                             pilihanSub: String, onSub: (String) -> Unit,
                             kualitasAda: List<Int>, kualitasJalan: Int,
                             kualitasPilih: Int, onKualitas: (Int) -> Unit,
@@ -625,11 +639,16 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
             color = Color(0xFFAAAAAA), fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
         Text("Subtitle", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        BarisPanel("Indonesia", pilihanSub == "id" && subAdaId) { onSub("id") }
-        if (!subAdaId) Text("Indonesia belum tersedia untuk episode ini",
-            color = Color(0xFFAAAAAA), fontSize = 11.sp)
-        BarisPanel("English", pilihanSub == "en" || (pilihanSub == "id" && !subAdaId)) { onSub("en") }
-        BarisPanel("Tanpa Subtitle", pilihanSub == "off") { onSub("off") }
+        if (subMenempel) {
+            // Sub Indonesia sudah di dalam video jalur ini.
+            BarisPanel("Indonesia", true) { }
+        } else {
+            BarisPanel("Indonesia", pilihanSub == "id" && subAdaId) { onSub("id") }
+            if (!subAdaId) Text("Indonesia belum tersedia untuk episode ini",
+                color = Color(0xFFAAAAAA), fontSize = 11.sp)
+            BarisPanel("English", pilihanSub == "en" || (pilihanSub == "id" && !subAdaId)) { onSub("en") }
+            BarisPanel("Tanpa Subtitle", pilihanSub == "off") { onSub("off") }
+        }
         Spacer(Modifier.height(10.dp))
         Text("Audio & Jalur", color = Putih, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         calon.take(8).forEachIndexed { i, c ->

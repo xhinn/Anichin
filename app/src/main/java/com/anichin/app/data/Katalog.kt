@@ -20,6 +20,8 @@ object Katalog {
     // Sumber keempat (lolos pilot frame donghua+anime, 2026-12-16).
     @Volatile var basisAnikage = "https://anikage.cc"
     @Volatile var basisAnikageProxy = "https://og.bakayaro.live"
+    // Sumber sub Indonesia menempel: alamat diganti lewat aturan.json.
+    @Volatile var basisKompi = "https://v11.animekompi.sbs"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -41,6 +43,7 @@ object Katalog {
                 o.optString("megaplay").takeIf { it.startsWith("https://") }?.let { basisMegaplay = it }
                 o.optString("anikage").takeIf { it.startsWith("https://") }?.let { basisAnikage = it }
                 o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
+                o.optString("animekompi").takeIf { it.startsWith("https://") }?.let { basisKompi = it }
             }
         }
         val segar = runCatching {
@@ -73,6 +76,7 @@ object Katalog {
                 bersihTambahan = o.optJSONArray("bersihTambahan")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
                 tolakPenyedia = o.optJSONArray("tolakPenyedia")?.let { g -> List(g.length()) { g.optString(it) } } ?: emptyList(),
                 cadanganEpisode = o.optJSONArray("cadanganEpisode")?.let { g -> List(g.length()) { g.optInt(it) } } ?: emptyList(),
+                kompiSlug = o.optString("kompiSlug"),
             )
         }
         hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() && it.subEpisode.isNotEmpty() }
