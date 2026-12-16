@@ -22,6 +22,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 
@@ -125,7 +127,8 @@ object Sumber {
                       cadanganId: Int = 0, cadanganRute: String = "",
                       bersihTambahan: List<String> = emptyList(),
                       tolakPenyedia: List<String> = emptyList(),
-                      cadanganEpisode: List<Int> = emptyList()): List<Calon> = withContext(Dispatchers.IO) {
+                      cadanganEpisode: List<Int> = emptyList(),
+                      judulTeks: String = "", donghua: Boolean = false): List<Calon> = withContext(Dispatchers.IO) {
         // Pengecualian per judul ikut kunci cache: katalog berubah,
         // calon lama dengan aturan lama tidak boleh terpakai lagi.
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
@@ -152,6 +155,20 @@ object Sumber {
                         tolakPenyedia, cadanganEpisode)
                 } ?: emptyList()
             }
+            // Pintu cepat ketiga dicari paralel juga: 2 permintaan kecil,
+            // melewati API utama yang bisa lambat/gagal (2026-12-16).
+            val megaplay = async(Dispatchers.IO) {
+                withTimeoutOrNull(15000) {
+                    mentahMegaPlay(id, episode, judulTeks, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
+            val anikage = async(Dispatchers.IO) {
+                withTimeoutOrNull(15000) {
+                    mentahAnikage(id, episode, judulTeks, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             val hasilUtama = utama.await()
             // Cadangan lambat tidak boleh menahan calon utama yang siap
             // (4 langkah berurutan di 4G bisa >8 dtk); beri tenggang 2 dtk.
@@ -159,7 +176,13 @@ object Sumber {
             val hasilCadangan = if (hasilUtama.any { it.bersih })
                 withTimeoutOrNull(2000) { cadangan.await() } ?: emptyList()
             else cadangan.await()
-            hasilUtama + hasilCadangan
+            val hasilAnikage = if (hasilUtama.any { it.bersih })
+                withTimeoutOrNull(2000) { anikage.await() } ?: emptyList()
+            else anikage.await()
+            val hasilMega = if (hasilUtama.any { it.bersih })
+                withTimeoutOrNull(2000) { megaplay.await() } ?: emptyList()
+            else megaplay.await()
+            hasilUtama + hasilMega + hasilAnikage + hasilCadangan
         }
         val semuaUnik = mentah.distinctBy { it.url }
         // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
@@ -324,6 +347,180 @@ object Sumber {
                     if (r.isSuccessful) JSONObject(r.body?.string() ?: "") else null
                 }
         }.getOrNull()
+
+    // Peta id katalog -> id AniList untuk pintu cepat; katalog memakai
+    // id MAL untuk anime Jepang dan id AniList untuk sebagian donghua,
+    // jadi keduanya dicoba dan dicocokkan judulnya (Black Clover katalog
+    // 34572 = MAL, pintu butuh AniList 97940; Immortal King 126357 sudah
+    // AniList). Salah id = salah judul, tidak boleh ditebak.
+    private val cacheAnilist = mutableMapOf<Int, Int>()
+
+    private fun idAnilist(id: Int, judulTeks: String): Int {
+        synchronized(cacheAnilist) { cacheAnilist[id]?.let { return it } }
+        fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val hasil = runCatching {
+            val q = "query(\$i:Int){a:Media(idMal:\$i){id title{english romaji}}" +
+                " b:Media(id:\$i){id title{english romaji}}}"
+            val badan = JSONObject().put("query", q)
+                .put("variables", JSONObject().put("i", id)).toString()
+                .toRequestBody("application/json".toMediaType())
+            val teks = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+                .newCall(Request.Builder().url("https://graphql.anilist.co")
+                    .header("User-Agent", UA).post(badan).build())
+                .execute().use { if (it.isSuccessful) it.body?.string() ?: "" else "" }
+            val data = JSONObject(teks).optJSONObject("data")
+            fun cocok(o: JSONObject?): Boolean {
+                val t = o?.optJSONObject("title") ?: return false
+                val target = norm(judulTeks)
+                return target.isNotEmpty() && listOf(t.optString("english"), t.optString("romaji"))
+                    .any { norm(it) == target }
+            }
+            val a = data?.optJSONObject("a"); val b = data?.optJSONObject("b")
+            when {
+                cocok(a) -> a!!.optInt("id")
+                cocok(b) -> b!!.optInt("id")
+                a != null && a.optInt("id") > 0 -> a.optInt("id")
+                else -> id
+            }
+        }.getOrDefault(id)
+        synchronized(cacheAnilist) { cacheAnilist[id] = hasil }
+        return hasil
+    }
+
+    /**
+     * Calon pintu cepat ketiga (megaplay): HLS + VTT Inggris terpisah,
+     * frame detik dialog bersih dan selarasan audio-sub katalog lolos
+     * 3/3 judul uji 2026-12-16 (offset median 0,00 dtk, timeline sama
+     * keluarga anikoto asal sub). Donghua hanya bersih bila katalog
+     * menandainya bersihTambahan (Soul Land terbukti Mandarin menempel
+     * walau VTT ada); anime Jepang bersih bila trek Inggris ada.
+     * Kunci/IV dekripsi dari JS pemutar publiknya, bukan kunci akun;
+     * kegagalan apa pun jatuh ke calon lain, bukan layar error.
+     */
+    private fun mentahMegaPlay(id: Int, episode: Int, judulTeks: String,
+                               donghua: Boolean, kecualiHost: Set<String>,
+                               bersihTambahan: List<String>,
+                               tolakPenyedia: List<String>): List<Calon> {
+        if ("megaplay" in tolakPenyedia) return emptyList()
+        val basis = Katalog.basisMegaplay
+        val klien = Katalog.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+        fun teks(url: String, headers: Map<String, String>): String? = runCatching {
+            val b = Request.Builder().url(url).header("User-Agent", UA)
+            headers.forEach { (k, v) -> b.header(k, v) }
+            klien.newCall(b.build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull()
+        val embedUrl = "$basis/stream/ani/${idAnilist(id, judulTeks)}/$episode/sub"
+        val embed = teks(embedUrl, mapOf("Referer" to "https://anikoto.cz/"))
+            ?: return emptyList()
+        val dataId = Regex("""data-id="(\d+)"""").find(embed)?.groupValues?.get(1)
+            ?: return emptyList()
+        val sumberTeks = teks("$basis/stream/getSources?id=$dataId",
+            mapOf("Referer" to embedUrl, "X-Requested-With" to "XMLHttpRequest"))
+            ?: return emptyList()
+        val sumber = runCatching { JSONObject(sumberTeks) }.getOrNull()
+            ?: return emptyList()
+        val enc = sumber.optString("enc")
+        if (enc.isBlank()) return emptyList()
+        val url = runCatching {
+            val kunci = "i?LMTAx0Q6,:}50U".toByteArray().copyOf(32)
+            val iv = "W0;27ToaUpl_P%'c".toByteArray()
+            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(kunci, "AES"),
+                IvParameterSpec(iv))
+            val raw = Base64.decode(enc, Base64.URL_SAFE)
+            JSONObject(String(cipher.doFinal(raw))).optString("file")
+        }.getOrDefault("")
+        if (!url.contains(".m3u8")) return emptyList()
+        if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) {
+            return emptyList()
+        }
+        val subs = mutableListOf<SubBerkas>()
+        val arr = sumber.optJSONArray("tracks")
+        if (arr != null) for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i) ?: continue
+            val berkas = t.optString("file")
+            if (berkas.isBlank() || !berkas.contains(".vtt")) continue
+            val label = t.optString("label").lowercase()
+            val lang = when {
+                label.startsWith("english") -> "en"
+                label.startsWith("indonesia") -> "id"
+                else -> label.take(2)
+            }
+            subs += SubBerkas(lang, berkas)
+        }
+        val bersih = subs.any { it.lang == "en" } &&
+            (!donghua || "megaplay" in bersihTambahan)
+        return listOf(Calon(url, "$basis/", "Sub", subs = subs, dub = false,
+            headers = mapOf("Referer" to "$basis/"),
+            penyedia = "megaplay", server = "ani", bersih = bersih,
+            cadangan = true))
+    }
+
+    /**
+     * Calon sumber keempat (anikage, server koto/rai/kite SAJA): frame
+     * donghua+anime bersih, sub VTT terpisah (Indonesia+Inggris), timing
+     * cue vs audio ±0,3 dtk di pilot 2026-12-16. Server pam/kage/embed
+     * lain haram (mesin lama/belum teruji). Timeline terhadap sub
+     * katalog belum terukur per judul, jadi selaras=false: tidak boleh
+     * menang atas calon selaras terbukti. Donghua hanya bersih bila
+     * katalog menandainya bersihTambahan.
+     */
+    private fun mentahAnikage(id: Int, episode: Int, judulTeks: String,
+                              donghua: Boolean, kecualiHost: Set<String>,
+                              bersihTambahan: List<String>,
+                              tolakPenyedia: List<String>): List<Calon> {
+        if ("anikage" in tolakPenyedia) return emptyList()
+        val basis = Katalog.basisAnikage
+        val hdr = mapOf(
+            "Accept" to "application/json", "Referer" to "$basis/",
+            "Sec-Fetch-Dest" to "empty", "Sec-Fetch-Mode" to "cors",
+            "Sec-Fetch-Site" to "same-origin",
+            "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Google Chrome\";v=\"131\"",
+            "sec-ch-ua-mobile" to "?1", "sec-ch-ua-platform" to "\"Android\"")
+        val anilistId = idAnilist(id, judulTeks)
+        val slugJson = ambilJson("$basis/api/media/anime/slugs?ids=$anilistId", hdr)
+            ?: return emptyList()
+        val slug = slugJson.optString(anilistId.toString())
+        if (slug.isBlank()) return emptyList()
+        for (prov in listOf("koto", "rai", "kite")) {
+            val j = ambilJson(
+                "$basis/api/media/anime/$slug/episodes/$episode/sources" +
+                    "?provider=$prov&lang=sub&server=$prov", hdr) ?: continue
+            val token = j.optJSONArray("sources")?.optJSONObject(0)
+                ?.optString("url") ?: continue
+            if (token.isBlank()) continue
+            val url = if (token.startsWith("http")) token
+                else "${Katalog.basisAnikageProxy}/stream/$token"
+            if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) {
+                continue
+            }
+            val subs = mutableListOf<SubBerkas>()
+            val arr = j.optJSONArray("subtitles")
+            if (arr != null) for (i in 0 until arr.length()) {
+                val s = arr.optJSONObject(i) ?: continue
+                val berkas = s.optString("file")
+                if (berkas.isBlank()) continue
+                val label = (s.optString("label").ifBlank { s.optString("lang") })
+                    .lowercase()
+                val lang = when {
+                    label.startsWith("english") || label == "en" -> "en"
+                    label.startsWith("indonesia") || label == "id" -> "id"
+                    else -> label.take(2)
+                }
+                val subUrl = if (berkas.startsWith("http")) berkas
+                    else "${Katalog.basisAnikageProxy}/stream/$berkas"
+                subs += SubBerkas(lang, subUrl)
+            }
+            val bersih = subs.any { it.lang == "en" || it.lang == "id" } &&
+                (!donghua || "anikage" in bersihTambahan)
+            return listOf(Calon(url, "$basis/", "Sub", subs = subs, dub = false,
+                headers = mapOf("Referer" to "$basis/"),
+                penyedia = "anikage", server = prov, bersih = bersih,
+                cadangan = true, selaras = false))
+        }
+        return emptyList()
+    }
 
     /**
      * Calon sumber cadangan, channel soft-sub SAJA.
@@ -510,12 +707,14 @@ object Sumber {
     suspend fun praAmbil(id: Int, episode: Int, cadanganId: Int = 0, cadanganRute: String = "",
                          bersihTambahan: List<String> = emptyList(),
                          tolakPenyedia: List<String> = emptyList(),
-                         cadanganEpisode: List<Int> = emptyList()) {
+                         cadanganEpisode: List<Int> = emptyList(),
+                         judulTeks: String = "", donghua: Boolean = false) {
         // Sub Indonesia diunduh sekalian selagi penonton di Detail.
         runCatching { Katalog.subIndonesia(id, episode) }
         val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
             bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
-            cadanganEpisode = cadanganEpisode).firstOrNull() }.getOrNull() ?: return
+            cadanganEpisode = cadanganEpisode, judulTeks = judulTeks,
+            donghua = donghua).firstOrNull() }.getOrNull() ?: return
         withContext(Dispatchers.IO) {
             runCatching {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
@@ -540,4 +739,3 @@ object Sumber {
         }
     }
 }
-
