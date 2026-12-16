@@ -207,13 +207,22 @@ class UjiPutarTest {
             sk.onActivity { aktivitas = it }
             val subFrieren = runBlocking { Katalog.subIndonesia(52991, 1) }
             assertTrue("sub Indonesia Frieren belum ada", subFrieren != null)
-            putar(ctx, 52991, 1, subFrieren, aktivitas,
+            // Sumber luar bisa membatasi sesaat (429): satu ulang
+            // sesudah jeda, bukan menurunkan syarat frame tampil.
+            runCatching { putar(ctx, 52991, 1, subFrieren, aktivitas,
                 tolakPenyedia = tolakSemua,
-                judulTeks = "Frieren: Beyond Journey's End")
+                judulTeks = "Frieren: Beyond Journey's End") }
+                .onFailure { Thread.sleep(5000)
+                    putar(ctx, 52991, 1, subFrieren, aktivitas,
+                        tolakPenyedia = tolakSemua,
+                        judulTeks = "Frieren: Beyond Journey's End") }
             val subBc = runBlocking { Katalog.subIndonesia(34572, 1) }
             assertTrue("sub Indonesia Black Clover belum ada", subBc != null)
-            putar(ctx, 34572, 1, subBc, aktivitas,
-                tolakPenyedia = tolakSemua, judulTeks = "Black Clover")
+            runCatching { putar(ctx, 34572, 1, subBc, aktivitas,
+                tolakPenyedia = tolakSemua, judulTeks = "Black Clover") }
+                .onFailure { Thread.sleep(5000)
+                    putar(ctx, 34572, 1, subBc, aktivitas,
+                        tolakPenyedia = tolakSemua, judulTeks = "Black Clover") }
         }
     }
 

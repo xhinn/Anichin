@@ -767,9 +767,9 @@ object Sumber {
             headers.forEach { (k, v) -> b.header(k, v) }
             klien.newCall(b.build()).execute().use { r ->
                 if (r.isSuccessful) r.body?.string()
-                else { Log.w("Kickass", "http ${r.code} ${url.substringBefore('?')}")
+                else { Log.w("UjiPutar", "pintu-cepat http ${r.code} ${url.substringBefore('?')}")
                     null } }
-        }.onFailure { Log.w("Kickass", "galat ${it.javaClass.simpleName} " +
+        }.onFailure { Log.w("UjiPutar", "pintu-cepat galat ${it.javaClass.simpleName} " +
             url.substringBefore('?')) }.getOrNull()
         val anilistId = idAnilist(id, judulTeks)
         if (anilistId <= 0) return emptyList()
@@ -894,6 +894,9 @@ object Sumber {
 
     // Slug judul di sumber kelima, dicocokkan sekali per judul.
     private val cacheKickass = mutableMapOf<Int, String>()
+    // Slug episode juga di-cache: putar ulang/cari ulang tidak
+    // mengetuk API sumber kelima berulang (rawan dibatasi 429).
+    private val cacheKickassEp = mutableMapOf<String, String>()
 
     /**
      * Calon sumber mandiri kelima (KickAssAnime, CDN krussdomi beda
@@ -926,8 +929,12 @@ object Sumber {
             val b = Request.Builder().url(url).header("User-Agent", UA)
             headers.forEach { (k, v) -> b.header(k, v) }
             klien.newCall(b.build()).execute().use { r ->
-                if (r.isSuccessful) r.body?.string() else null }
-        }.getOrNull()
+                if (r.isSuccessful) r.body?.string()
+                else { Log.w("UjiPutar", "kickass http ${r.code} " +
+                    url.substringBefore('?')); null } }
+        }.onFailure { Log.w("UjiPutar", "kickass galat " +
+            "${it.javaClass.simpleName} " + url.substringBefore('?')) }
+            .getOrNull()
         fun json(url: String): JSONObject? =
             teks(url, mapOf("Referer" to "$basis/"))
                 ?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -946,7 +953,7 @@ object Sumber {
                         .header("User-Agent", UA).header("Referer", "$basis/")
                         .post(badan).build()).execute().use { r ->
                             if (r.isSuccessful) JSONObject(r.body?.string() ?: "")
-                            else { Log.w("Kickass", "fsearch http ${r.code}")
+                            else { Log.w("UjiPutar", "kickass fsearch http ${r.code}")
                                 null } }
                 }.getOrNull()?.optJSONArray("result") ?: continue
                 for (i in 0 until hasil.length()) {
@@ -965,21 +972,26 @@ object Sumber {
                 if (slug.isNotBlank()) break
             }
             if (slug.isBlank()) {
-                Log.w("Kickass", "slug tidak cocok id=$id judul=$judulTeks")
+                Log.w("UjiPutar", "kickass slug tidak cocok id=$id judul=$judulTeks")
                 return emptyList()
             }
             synchronized(cacheKickass) { cacheKickass[id] = slug }
         }
-        val eps = json("$basis/api/show/$slug/episodes?ep=$episode&lang=ja-JP")
-            ?.optJSONArray("result") ?: return emptyList()
-        var slugEp = ""
-        for (i in 0 until eps.length()) {
-            val e = eps.optJSONObject(i) ?: continue
-            if (e.optDouble("episode_number", -1.0) == episode.toDouble()) {
-                slugEp = e.optString("slug"); break
+        var slugEp = synchronized(cacheKickassEp) {
+            cacheKickassEp["$id/$episode"] } ?: ""
+        if (slugEp.isBlank()) {
+            val eps = json("$basis/api/show/$slug/episodes?ep=$episode&lang=ja-JP")
+                ?.optJSONArray("result") ?: return emptyList()
+            for (i in 0 until eps.length()) {
+                val e = eps.optJSONObject(i) ?: continue
+                if (e.optDouble("episode_number", -1.0) == episode.toDouble()) {
+                    slugEp = e.optString("slug"); break
+                }
             }
+            if (slugEp.isBlank()) return emptyList()
+            synchronized(cacheKickassEp) {
+                cacheKickassEp["$id/$episode"] = slugEp }
         }
-        if (slugEp.isBlank()) return emptyList()
         val servers = json("$basis/api/show/$slug/episode/ep-$episode-$slugEp")
             ?.optJSONArray("servers") ?: return emptyList()
         var cadanganCalon: Calon? = null
