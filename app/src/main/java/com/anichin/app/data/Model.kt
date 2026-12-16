@@ -60,6 +60,15 @@ data class Calon(
     val bersih: Boolean = true,
     // Calon sumber cadangan: hanya dipakai bila sumber utama gagal/lambat.
     val cadangan: Boolean = false,
+    // Geser timeline calon ini terhadap asal timing sub Indonesia (ms).
+    // Timeline antarpenyedia bisa beda detik (Black Clover ep23: intro
+    // anikoto 78 vs icarus-sub 81, sub tampil 3-5 dtk meleset di stream
+    // icarus, laporan pengguna 2026-12-16). Overlay menggambar cue pada
+    // posisi-geserSubMs. Hanya diisi bila intro start+end konsisten.
+    val geserSubMs: Long = 0,
+    // Selaras terbukti: offset diketahui (termasuk 0) dari intro konsisten.
+    // Calon tidak terbukti tidak boleh menang atas calon selaras.
+    val selaras: Boolean = true,
 )
 
 fun labelGenre(g: String): String = when (g) {
