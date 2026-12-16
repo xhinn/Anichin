@@ -192,7 +192,7 @@ object Sumber {
                 // 2026-12-16: jawaban kosong sesudah 20,5 dtk); batas
                 // pendek membunuhnya jadi gagal total. Pra-ambil di
                 // Detail membuat ketuk Putar tetap langsung dari cache.
-                withTimeoutOrNull(25000) {
+                withTimeoutOrNull(15000) {
                     mentahUtama(id, episode, kecualiHost, bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
@@ -251,17 +251,17 @@ object Sumber {
                 // gagal total 2026-12-17, cadangan terpotong).
                 // Tenggang pendek hanya bila sudah ada calon bersih
                 // dari minimal 2 penyedia; kalau baru satu, tunggu
-                // keragaman sampai 9 dtk dari awal (paralel sejak
+                // keragaman sampai 5 dtk dari awal (paralel sejak
                 // awal, pra-ambil Detail menyembunyikan tunggu ini).
                 val penyediaBersih = terkumpulSumber
                     .filter { it.bersih && !it.dub }
                     .map { it.penyedia }.distinct().size
                 val batas = when {
                     adaBersih && penyediaBersih >= 2 -> bersihSejak + 1200
-                    adaBersih -> mulaiSumber + 9000
+                    adaBersih -> mulaiSumber + 5000
                     terkumpulSumber.any { it.bersih || it.subMenempel } ->
-                        mulaiSumber + 12000
-                    else -> mulaiSumber + 26000
+                        mulaiSumber + 8000
+                    else -> mulaiSumber + 15000
                 }
                 val sisa = batas - System.currentTimeMillis()
                 if (sisa <= 0) break
@@ -300,9 +300,9 @@ object Sumber {
             val mulai = System.currentTimeMillis()
             while (terkumpul.size < 6 && terkumpul.size < unik.size) {
                 val batas = when {
-                    terkumpul.isEmpty() -> mulai + 12000
-                    terkumpul.none { !it.dub && it.selaras } -> mulai + 8000
-                    else -> mulai + 3500
+                    terkumpul.isEmpty() -> mulai + 8000
+                    terkumpul.none { !it.dub && it.selaras } -> mulai + 6000
+                    else -> mulai + 2500
                 }
                 val sisa = batas - System.currentTimeMillis()
                 if (sisa <= 0) break
@@ -1050,5 +1050,6 @@ object Sumber {
     }
 
 }
+
 
 
