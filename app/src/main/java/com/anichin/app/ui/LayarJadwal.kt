@@ -67,7 +67,7 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         if (pesan != null) Text(pesan,
             Modifier.fillMaxWidth().clickable(enabled = !memuat) { ulang++ }.padding(32.dp),
             color = TintaLembut)
-        else LazyColumn(contentPadding = PaddingValues(20.dp, 16.dp),
+        else LazyColumn(contentPadding = PaddingValues(20.dp, 16.dp, 20.dp, ruangBawah()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(isi.orEmpty()) { t ->
                 val j = daftar.firstOrNull { it.id == t.id } ?: return@items

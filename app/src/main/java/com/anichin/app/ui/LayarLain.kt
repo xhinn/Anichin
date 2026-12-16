@@ -118,7 +118,7 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
         }
         Spacer(Modifier.height(14.dp))
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, ruangBawah()),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(tampil, key = { it.id }) { j ->
@@ -151,7 +151,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         Spacer(Modifier.height(16.dp))
         if (tab == 0) {
             if (progres.isEmpty()) Kosong("Belum ada tontonan. Putar satu episode, lanjutannya muncul di sini.")
-            LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp),
+            LazyColumn(contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, ruangBawah()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(progres, key = { it.id }) { p ->
                     val j = daftar.firstOrNull { it.id == p.id }
@@ -184,7 +184,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, onDetail: (Judul) -> Unit,
             val isi = daftar.filter { it.id in favorit }
             if (isi.isEmpty()) Kosong("Daftar tunggu kosong. Ketuk penanda di halaman detail untuk menyimpan judul.")
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp),
+                contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, ruangBawah()),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 items(isi, key = { it.id }) { j -> KartuPoster(j, lebar = 110) { onDetail(j) } }
@@ -214,7 +214,7 @@ fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
     }
     val favorit = remember { Simpanan.favorit(ctx).size }
     val ditonton = remember { Simpanan.progres(ctx).size }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = ruangBawah())) {
         item { Kepala("Akun") }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)

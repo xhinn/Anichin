@@ -121,7 +121,9 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
             containerColor = Krem,
             bottomBar = { NavigasiBawah(tab) { fokusCari = false; tab = it } },
         ) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
+            Box(Modifier.fillMaxSize()
+                .padding(top = pad.calculateTopPadding())
+                .consumeWindowInsets(pad)) {
                 when {
                     daftar == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                         CircularProgressIndicator(color = Vermillion)
@@ -199,7 +201,7 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val jam = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"
         jam < 19 -> "Selamat sore"; else -> "Selamat malam" }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = ruangBawah())) {
         item {
             Row(Modifier.fillMaxWidth().statusBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
