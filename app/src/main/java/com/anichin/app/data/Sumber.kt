@@ -3,6 +3,7 @@ package com.anichin.app.data
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -765,8 +766,11 @@ object Sumber {
             val b = Request.Builder().url(url).header("User-Agent", UA)
             headers.forEach { (k, v) -> b.header(k, v) }
             klien.newCall(b.build()).execute().use { r ->
-                if (r.isSuccessful) r.body?.string() else null }
-        }.getOrNull()
+                if (r.isSuccessful) r.body?.string()
+                else { Log.w("Kickass", "http ${r.code} ${url.substringBefore('?')}")
+                    null } }
+        }.onFailure { Log.w("Kickass", "galat ${it.javaClass.simpleName} " +
+            url.substringBefore('?')) }.getOrNull()
         val anilistId = idAnilist(id, judulTeks)
         if (anilistId <= 0) return emptyList()
         val embedUrl = "$basis/stream/ani/$anilistId/$episode/sub"
@@ -942,7 +946,8 @@ object Sumber {
                         .header("User-Agent", UA).header("Referer", "$basis/")
                         .post(badan).build()).execute().use { r ->
                             if (r.isSuccessful) JSONObject(r.body?.string() ?: "")
-                            else null }
+                            else { Log.w("Kickass", "fsearch http ${r.code}")
+                                null } }
                 }.getOrNull()?.optJSONArray("result") ?: continue
                 for (i in 0 until hasil.length()) {
                     val o = hasil.optJSONObject(i) ?: continue
@@ -959,7 +964,10 @@ object Sumber {
                 }
                 if (slug.isNotBlank()) break
             }
-            if (slug.isBlank()) return emptyList()
+            if (slug.isBlank()) {
+                Log.w("Kickass", "slug tidak cocok id=$id judul=$judulTeks")
+                return emptyList()
+            }
             synchronized(cacheKickass) { cacheKickass[id] = slug }
         }
         val eps = json("$basis/api/show/$slug/episodes?ep=$episode&lang=ja-JP")
