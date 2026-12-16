@@ -93,11 +93,10 @@ class UjiPutarTest {
         ActivityScenario.launch(MainActivity::class.java).use { sk ->
             sk.onActivity { aktivitas = it }
             putar(ctx, 38524, 1, subAoT, aktivitas)
-            // Your Name + A Silent Voice: sub ganda di laporan pengguna,
-            // calon wajib bersih (tanpa sub menempel) dan frame tampil.
-            val subYourName = runBlocking { Katalog.subIndonesia(32281, 1) }
-            assertTrue("sub Indonesia Your Name belum ada", subYourName != null)
-            putar(ctx, 32281, 1, subYourName, aktivitas, lompatKe = 72_000)
+            // Your Name dibuang dari katalog 2026-12-16: sumber kosong
+            // total (sub+dub nol sesudah 20 dtk, 2x cek) dan cadangan
+            // berwatermark; judul rusak tidak boleh tampil. A Silent
+            // Voice: sub ganda di laporan pengguna, calon wajib bersih.
             val subSilent = runBlocking { Katalog.subIndonesia(28851, 1) }
             assertTrue("sub Indonesia A Silent Voice belum ada", subSilent != null)
             putar(ctx, 28851, 1, subSilent, aktivitas, lompatKe = 306_000)
