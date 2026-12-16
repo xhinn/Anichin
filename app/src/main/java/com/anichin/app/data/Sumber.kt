@@ -222,8 +222,8 @@ object Sumber {
                 terkumpul += c
                 // Satu calon sub sangat cepat sudah cukup untuk mulai;
                 // calon lain menyusul lewat cari-ulang bila ini mati.
-                if (terkumpul.any { !it.dub && it.cepatMs < 1200 } &&
-                    terkumpul.size >= 2) break
+                if (terkumpul.any { !it.dub && it.selaras && !it.cadangan &&
+                        it.cepatMs < 1200 } && terkumpul.size >= 2) break
             }
             tugas.forEach { it.cancel() }
             terkumpul
@@ -271,8 +271,10 @@ object Sumber {
             for (i in 0 until arr.length()) {
                 val p = arr.getJSONObject(i)
                 if (p.optString("provider") == prov) {
-                    val intro = p.optJSONObject("intro") ?: return null
-                    return intro.optDouble("start") to intro.optDouble("end")
+                    val intro = p.optJSONObject("intro") ?: continue
+                    if (!intro.has("start") || !intro.has("end")) continue
+                    val a = intro.optDouble("start"); val b = intro.optDouble("end")
+                    if (a >= 0 && b > a) return a to b
                 }
             }
             return null
@@ -322,7 +324,10 @@ object Sumber {
                             namaServer != "HD-1" && (subs.isNotEmpty() || dub)
                         else -> false
                     }
-                    val intro = penyedia.optJSONObject("intro")?.let {
+                    val intro = penyedia.optJSONObject("intro")?.takeIf {
+                        it.has("start") && it.has("end") &&
+                        it.optDouble("start") >= 0 &&
+                        it.optDouble("end") > it.optDouble("start") }?.let {
                         it.optDouble("start") to it.optDouble("end") }
                     var geserMs = 0L; var selaras = true
                     if (acuanIntro != null && intro != null) {
@@ -333,7 +338,10 @@ object Sumber {
                         // offset audio terbukti +4,00 dtk (skor 1,00).
                         geserMs = ((dMulai + dAkhir) / 2 * 1000).toLong()
                         } else selaras = false
-                    } else if (acuanIntro != null && namaPenyedia != "anikoto") {
+                    } else if (namaPenyedia != "anikoto") {
+                        // Tanpa acuan intro asal sub, offset calon lain
+                        // TIDAK terbukti (One Piece ep1, laporan pengguna
+                        // 2026-12-16 sub tidak pas di 6:31).
                         selaras = false
                     }
                     mentah += Calon(url, ref, if (dub) "Dub" else "Sub",
@@ -468,7 +476,8 @@ object Sumber {
         return listOf(Calon(url, "$basis/", "Sub", subs = subs, dub = false,
             headers = mapOf("Referer" to "$basis/"),
             penyedia = "megaplay", server = "ani", bersih = bersih,
-            cadangan = true))
+            // Timeline per judul belum terukur; pilot bukan bukti semua.
+            cadangan = true, selaras = false))
     }
 
     /**
@@ -630,7 +639,8 @@ object Sumber {
             ?.let { headers["X-Settlar-Key-Proof"] = it }
         return listOf(Calon(url, embedUrl, "Sub", subs = subs, dub = false,
             headers = headers, penyedia = "cadangan", server = "soft",
-            bersih = "cadangan" !in tolakPenyedia, cadangan = true))
+            bersih = "cadangan" !in tolakPenyedia, cadangan = true,
+            selaras = false))
     }
 
     private fun ambilTeksHeader(url: String, headers: Map<String, String>): String? =
@@ -885,3 +895,4 @@ object Sumber {
         }
     }
 }
+
