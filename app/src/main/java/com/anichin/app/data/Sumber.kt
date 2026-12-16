@@ -267,7 +267,9 @@ object Sumber {
                         val dMulai = intro.first - acuanIntro.first
                         val dAkhir = intro.second - acuanIntro.second
                         if (kotlin.math.abs(dAkhir - dMulai) <= 2.0) {
-                            geserMs = (dMulai * 1000).toLong()
+                            // Rata-rata start+end: Black Clover ep23 intro +3/+5,
+                        // offset audio terbukti +4,00 dtk (skor 1,00).
+                        geserMs = ((dMulai + dAkhir) / 2 * 1000).toLong()
                         } else selaras = false
                     } else if (acuanIntro != null && namaPenyedia != "anikoto") {
                         selaras = false
