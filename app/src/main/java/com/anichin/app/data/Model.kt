@@ -66,7 +66,7 @@ data class Calon(
     val server: String = "",
     // Bersih = video tanpa sub menempel, terbukti frame detik dialog
     // (audit 2026-12-15). Bukan dari metadata sub terpisah saja.
-    val bersih: Boolean = true,
+    val bersih: Boolean = false,
     // Calon sumber cadangan: hanya dipakai bila sumber utama gagal/lambat.
     val cadangan: Boolean = false,
     // Geser timeline calon ini terhadap asal timing sub Indonesia (ms).
@@ -77,7 +77,7 @@ data class Calon(
     val geserSubMs: Long = 0,
     // Selaras terbukti: offset diketahui (termasuk 0) dari intro konsisten.
     // Calon tidak terbukti tidak boleh menang atas calon selaras.
-    val selaras: Boolean = true,
+    val selaras: Boolean = false,
     // Sub Indonesia sudah menempel di video: overlay wajib mati untuk
     // calon ini, kalau tidak sub jadi ganda. Calon begini bersih=false
     // (ada sub menempel) tapi tetap boleh diputar karena subnya
@@ -100,4 +100,5 @@ fun labelStatus(s: String): String = when (s.uppercase()) {
     "NOT_YET_RELEASED" -> "Belum Tayang"; "CANCELLED" -> "Dibatalkan"
     else -> s.lowercase().replaceFirstChar { it.uppercase() }
 }
+
 
