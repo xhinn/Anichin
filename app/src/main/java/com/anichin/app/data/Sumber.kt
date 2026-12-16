@@ -11,13 +11,19 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -55,6 +61,11 @@ object Sumber {
     @Volatile private var terbungkus: String? = null
     // Cache calon 5 menit: pra-ambil di Detail membuat ketuk Putar langsung jalan.
     private val cacheCalon = mutableMapOf<String, Pair<Long, List<Calon>>>()
+    // Pencarian calon yang sedang jalan per episode: ketuk Putar selagi
+    // pra-ambil Detail berjalan menumpang hasil yang sama, bukan balapan
+    // kedua yang membebani jaringan dan membuat memuat lebih lama.
+    private val lingkupCalon = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val sedangJalan = mutableMapOf<String, Deferred<List<Calon>>>()
 
     // Cache segmen di HP (256 MB): segmen yang sudah diunduh pra-ambil
     // Detail / pemutaran sebelumnya tidak diunduh ulang, jadi ketuk
@@ -73,13 +84,35 @@ object Sumber {
         }
     }
 
+    // Kunci cache stabil host+path tanpa query bertoken: segmen pra-ambil
+    // tetap ketemu walau token URL berubah saat Putar diketuk (pola
+    // aplikasi matang; URL bertoken membuat cache selalu meleset).
+    @OptIn(UnstableApi::class)
+    private val kunciStabil = CacheKeyFactory { spec ->
+        spec.key ?: spec.uri.buildUpon().clearQuery().fragment(null).build().toString()
+    }
+
     @OptIn(UnstableApi::class)
     fun pabrikCache(upstream: DataSource.Factory): DataSource.Factory =
         cacheSegmen?.let {
             CacheDataSource.Factory().setCache(it)
+                .setCacheKeyFactory(kunciStabil)
                 .setUpstreamDataSourceFactory(upstream)
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         } ?: upstream
+
+    // Satu kolam sambungan OkHttp bersama untuk validasi, pra-ambil, dan
+    // pemutar (pola CloudStream/Aniyomi): sambungan TLS yang sudah hangat
+    // dipakai ulang, bukan jabat tangan baru tiap segmen/ganti jalur.
+    @OptIn(UnstableApi::class)
+    fun pabrikHttp(headers: Map<String, String>): DataSource.Factory {
+        val klien = Katalog.http.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS).build()
+        return OkHttpDataSource.Factory(klien)
+            .setUserAgent(UA)
+            .setDefaultRequestProperties(headers)
+    }
 
     private fun ambilTeks(url: String): String {
         val r = Katalog.http.newCall(Request.Builder().url(url)
@@ -161,6 +194,38 @@ object Sumber {
      * Host di [kecualiHost] (sudah terbukti mati) tidak dicoba lagi.
      */
     suspend fun calon(id: Int, episode: Int,
+                      kecualiHost: Set<String> = emptySet(),
+                      paksaSegar: Boolean = false,
+                      cadanganId: Int = 0, cadanganRute: String = "",
+                      bersihTambahan: List<String> = emptyList(),
+                      tolakPenyedia: List<String> = emptyList(),
+                      cadanganEpisode: List<Int> = emptyList(),
+                      judulTeks: String = "", donghua: Boolean = false,
+                      kompiSlug: String = ""): List<Calon> {
+        if (paksaSegar || kecualiHost.isNotEmpty())
+            return calonDalam(id, episode, kecualiHost, paksaSegar, cadanganId,
+                cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
+                judulTeks, donghua, kompiSlug)
+        val kunci = "$id/$episode/${bersihTambahan.joinToString(",")}" +
+            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}/$kompiSlug"
+        val tugas = synchronized(sedangJalan) {
+            sedangJalan[kunci]?.takeIf { it.isActive } ?: lingkupCalon.async {
+                calonDalam(id, episode, kecualiHost, paksaSegar, cadanganId,
+                    cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
+                    judulTeks, donghua, kompiSlug)
+            }.also { d ->
+                sedangJalan[kunci] = d
+                d.invokeOnCompletion {
+                    synchronized(sedangJalan) {
+                        if (sedangJalan[kunci] === d) sedangJalan.remove(kunci)
+                    }
+                }
+            }
+        }
+        return tugas.await()
+    }
+
+    private suspend fun calonDalam(id: Int, episode: Int,
                       kecualiHost: Set<String> = emptySet(),
                       paksaSegar: Boolean = false,
                       cadanganId: Int = 0, cadanganRute: String = "",
@@ -289,8 +354,15 @@ object Sumber {
         val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val lolos = try {
             val kanal = Channel<Calon>(Channel.UNLIMITED)
-            val tugas = unik.map { c -> lingkupValidasi.async {
-                validasi(c)?.let { kanal.trySend(it) } } }
+            // Validasi dibatasi 6 bersamaan, calon bersih+selaras dulu:
+            // puluhan validasi serentak di 4G saling merebut bandwidth
+            // dan justru memperlambat calon yang akan diputar.
+            val gerbang = Semaphore(6)
+            val urutValidasi = unik.sortedWith(
+                compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+                    .thenBy { it.subMenempel }.thenBy { it.cadangan }).take(16)
+            val tugas = urutValidasi.map { c -> lingkupValidasi.async {
+                gerbang.withPermit { validasi(c)?.let { kanal.trySend(it) } } } }
             val terkumpul = mutableListOf<Calon>()
             // Calon pertama diberi 12 dtk: validasi 3 permintaan berurutan
             // di 4G lambat melewati batas lama 3,5 dtk sehingga semua
@@ -298,7 +370,7 @@ object Sumber {
             // gagal total di HP pengguna 2026-12-16). Sesudah calon
             // pertama lolos, sisanya hanya ditunggu sampai 3,5 dtk total.
             val mulai = System.currentTimeMillis()
-            while (terkumpul.size < 6 && terkumpul.size < unik.size) {
+            while (terkumpul.size < 6 && terkumpul.size < urutValidasi.size) {
                 val batas = when {
                     terkumpul.isEmpty() -> mulai + 8000
                     terkumpul.none { !it.dub && it.selaras } -> mulai + 6000
@@ -982,8 +1054,9 @@ object Sumber {
                          judulTeks: String = "", donghua: Boolean = false,
                          kompiSlug: String = "", ctx: Context? = null) {
         if (ctx != null) siapkanCache(ctx)
-        // Sub Indonesia diunduh sekalian selagi penonton di Detail.
-        runCatching { Katalog.subIndonesia(id, episode) }
+        // Sub Indonesia diunduh paralel selagi calon dicari, bukan
+        // ditunggu dulu (pola aplikasi matang).
+        lingkupCalon.launch { runCatching { Katalog.subIndonesia(id, episode) } }
         val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
             bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
             cadanganEpisode = cadanganEpisode, judulTeks = judulTeks,
@@ -1028,12 +1101,10 @@ object Sumber {
                     }
                     return@runCatching
                 }
-                val hulu = DefaultHttpDataSource.Factory().setUserAgent(UA)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(8000).setReadTimeoutMs(15000)
-                    .setDefaultRequestProperties(
-                        teratas.headers.ifEmpty { mapOf("Referer" to teratas.referer) })
+                val hulu = pabrikHttp(
+                    teratas.headers.ifEmpty { mapOf("Referer" to teratas.referer) })
                 val sumberData = CacheDataSource.Factory().setCache(cache)
+                    .setCacheKeyFactory(kunciStabil)
                     .setUpstreamDataSourceFactory(hulu)
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                     .createDataSource()
@@ -1050,6 +1121,7 @@ object Sumber {
     }
 
 }
+
 
 
 
