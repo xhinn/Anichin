@@ -92,7 +92,6 @@ object Sumber {
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_2G, 300_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_3G, 700_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_4G, 1_200_000)
-                .setInitialBitrateEstimate(C.NETWORK_TYPE_5G, 3_000_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_WIFI, 4_000_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_ETHERNET, 8_000_000)
                 .setInitialBitrateEstimate(1_000_000)
