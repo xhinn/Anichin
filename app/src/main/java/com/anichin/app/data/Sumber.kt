@@ -32,7 +32,8 @@ import javax.crypto.spec.PSource
  * Nama sumber dan host tidak pernah tampil ke penonton.
  */
 object Sumber {
-    private const val UA = "Mozilla/5.0"
+    private const val UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
     @Volatile private var csrf: String? = null
     @Volatile private var kunci: SecretKey? = null
     @Volatile private var terbungkus: String? = null
@@ -137,18 +138,24 @@ object Sumber {
         // ditinggal sesudah batas, tidak menahan calon yang sudah siap.
         val mentah = coroutineScope {
             val utama = async(Dispatchers.IO) {
-                withTimeoutOrNull(6000) {
+                withTimeoutOrNull(12000) {
                     mentahUtama(id, episode, kecualiHost, bersihTambahan, tolakPenyedia)
-                }
-                    ?: emptyList()
+                } ?: emptyList()
             }
             val cadangan = async(Dispatchers.IO) {
-                withTimeoutOrNull(8000) {
+                withTimeoutOrNull(15000) {
                     mentahCadangan(id, episode, cadanganId, cadanganRute, kecualiHost,
                         tolakPenyedia, cadanganEpisode)
                 } ?: emptyList()
             }
-            utama.await() + cadangan.await()
+            val hasilUtama = utama.await()
+            // Cadangan lambat tidak boleh menahan calon utama yang siap
+            // (4 langkah berurutan di 4G bisa >8 dtk); beri tenggang 2 dtk.
+            // Utama kosong: tunggu cadangan sampai batasnya.
+            val hasilCadangan = if (hasilUtama.any { it.bersih })
+                withTimeoutOrNull(2000) { cadangan.await() } ?: emptyList()
+            else cadangan.await()
+            hasilUtama + hasilCadangan
         }
         val semuaUnik = mentah.distinctBy { it.url }
         // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
@@ -161,8 +168,14 @@ object Sumber {
             val tugas = unik.map { c -> async(Dispatchers.IO) {
                 validasi(c)?.let { kanal.trySend(it) } } }
             val terkumpul = mutableListOf<Calon>()
-            val batas = System.currentTimeMillis() + 3500
+            // Calon pertama diberi 12 dtk: validasi 3 permintaan berurutan
+            // di 4G lambat melewati batas lama 3,5 dtk sehingga semua
+            // calon gugur padahal stream hidup (Naruto Shippuden ep1
+            // gagal total di HP pengguna 2026-12-16). Sesudah calon
+            // pertama lolos, sisanya hanya ditunggu sampai 3,5 dtk total.
+            val mulai = System.currentTimeMillis()
             while (terkumpul.size < 4 && terkumpul.size < unik.size) {
+                val batas = if (terkumpul.isEmpty()) mulai + 12000 else mulai + 3500
                 val sisa = batas - System.currentTimeMillis()
                 if (sisa <= 0) break
                 val c = withTimeoutOrNull(sisa) { kanal.receive() } ?: break
@@ -175,12 +188,21 @@ object Sumber {
             tugas.forEach { it.cancel() }
             terkumpul
         }
-        // Sub bersih dulu, lalu tercepat terbukti mengalir di jaringan ini.
+        // Sub bersih + selaras dulu, lalu tercepat. Calon yang timeline-nya
+        // tidak terbukti selaras tidak boleh menang hanya karena cepat:
+        // sub Indonesia akan meleset dari audio (Black Clover ep23).
         val urut = lolos.sortedWith(
-            compareBy<Calon> { it.dub }.thenBy { it.cadangan }.thenBy { it.cepatMs })
+            compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+                .thenBy { it.cadangan }.thenBy { it.cepatMs })
         if (urut.isNotEmpty() && kecualiHost.isEmpty())
             synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
-        urut
+        if (urut.isNotEmpty()) return@withContext urut
+        // Validasi gugur semua (jaringan sangat lambat/host menolak
+        // pemeriksaan) bukan berarti stream mati: calon bersih tetap
+        // dicoba pemutar satu per satu, gagal langsung ganti. Menyerah
+        // di sini membuat episode hidup tampil gagal total.
+        unik.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+            .thenBy { it.cadangan }).take(8)
     }
 
     /** Calon sumber utama (belum divalidasi); hanya encode terbukti bersih
@@ -198,6 +220,23 @@ object Sumber {
                 .getOrNull() ?: return emptyList()
         }
         val mentah = mutableListOf<Calon>()
+        // Acuan timing sub Indonesia: intro penyedia asal sub (anikoto-sub).
+        // Calon penyedia lain digeser sebesar selisih intronya terhadap
+        // acuan, hanya bila start+end konsisten (selisih <=2 dtk); intro
+        // yang tidak konsisten adalah beda definisi segmen, bukan geser
+        // dialog, offset buta akan merusak (audit 2026-12-16).
+        fun introDari(kat: String, prov: String): Pair<Double, Double>? {
+            val arr = hasil.optJSONArray(kat) ?: return null
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i)
+                if (p.optString("provider") == prov) {
+                    val intro = p.optJSONObject("intro") ?: return null
+                    return intro.optDouble("start") to intro.optDouble("end")
+                }
+            }
+            return null
+        }
+        val acuanIntro = introDari("sub", "anikoto") ?: introDari("dub", "anikoto")
         for ((kunciKat, dub) in listOf("sub" to false, "dub" to true)) {
             val kat: JSONArray = hasil.optJSONArray(kunciKat) ?: continue
             for (i in 0 until kat.length()) {
@@ -242,10 +281,23 @@ object Sumber {
                             namaServer != "HD-1" && (subs.isNotEmpty() || dub)
                         else -> false
                     }
+                    val intro = penyedia.optJSONObject("intro")?.let {
+                        it.optDouble("start") to it.optDouble("end") }
+                    var geserMs = 0L; var selaras = true
+                    if (acuanIntro != null && intro != null) {
+                        val dMulai = intro.first - acuanIntro.first
+                        val dAkhir = intro.second - acuanIntro.second
+                        if (kotlin.math.abs(dAkhir - dMulai) <= 2.0) {
+                            geserMs = (dMulai * 1000).toLong()
+                        } else selaras = false
+                    } else if (acuanIntro != null && namaPenyedia != "anikoto") {
+                        selaras = false
+                    }
                     mentah += Calon(url, ref, if (dub) "Dub" else "Sub",
                         subs = subs, dub = dub, headers = headers,
                         penyedia = namaPenyedia, server = namaServer,
-                        bersih = bersih)
+                        bersih = bersih, geserSubMs = geserMs,
+                        selaras = selaras)
                 }
             }
         }
@@ -382,7 +434,7 @@ object Sumber {
      */
     private fun validasi(c: Calon): Calon? = runCatching {
         val t0 = System.currentTimeMillis()
-        val klien = Katalog.http.newBuilder().callTimeout(4, TimeUnit.SECONDS).build()
+        val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
         fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null }
         val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") && !it.contains("copy-notice") } ?: return null
