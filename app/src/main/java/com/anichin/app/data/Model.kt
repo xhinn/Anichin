@@ -44,6 +44,11 @@ data class Calon(
     val referer: String,
     val label: String,
     val tinggi: Int = 0,
+    // Semua tinggi varian nyata master HLS (<=1080p, terbesar dulu),
+    // diisi validasi dari RESOLUTION playlist. Panel kualitas memakai
+    // daftar ini sejak awal, tidak menunggu trek pemutar terbaca
+    // (laporan pengguna 2026-12-16: pilihan kualitas tidak tampil).
+    val kualitas: List<Int> = emptyList(),
     val subs: List<SubBerkas> = emptyList(),
     val dub: Boolean = false,
     // Header wajib dari penyedia (Referer + Origin dll). Tanpa Origin,
@@ -86,3 +91,4 @@ fun labelStatus(s: String): String = when (s.uppercase()) {
     "NOT_YET_RELEASED" -> "Belum Tayang"; "CANCELLED" -> "Dibatalkan"
     else -> s.lowercase().replaceFirstChar { it.uppercase() }
 }
+
