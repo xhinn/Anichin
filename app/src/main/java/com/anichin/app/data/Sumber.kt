@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -205,7 +207,7 @@ object Sumber {
             // Pintu cepat ketiga dicari paralel juga: 2 permintaan kecil,
             // melewati API utama yang bisa lambat/gagal (2026-12-16).
             val megaplay = lingkupSumber.async {
-                withTimeoutOrNull(15000) {
+                withTimeoutOrNull(8000) {
                     mentahMegaPlay(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
@@ -265,8 +267,11 @@ object Sumber {
                 // hanya menunggu lebih singkat; validasi segmen di
                 // jaringan HP + antrean sisa + cari ulang menjaga
                 // ganti jalur bila calon pertama mati.
+                val pintuSiap = terkumpulSumber.any {
+                    it.penyedia == "megaplay" && it.bersih && it.selaras && !it.dub }
                 val batas = when {
-                    adaBersih && penyediaBersih >= 2 -> bersihSejak + 1200
+                    pintuSiap -> bersihSejak + 800
+                    adaBersih && penyediaBersih >= 2 -> bersihSejak + 600
                     adaBersih -> bersihSejak + 2500
                     terkumpulSumber.any { it.bersih || it.subMenempel } ->
                         bersihApapunSejak + 3000
@@ -304,8 +309,15 @@ object Sumber {
         val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val lolos = try {
             val kanal = Channel<Calon>(Channel.UNLIMITED)
-            val tugas = unik.map { c -> lingkupValidasi.async {
-                validasi(c)?.let { kanal.trySend(it) } } }
+            val izinValidasi = Semaphore(6)
+            val urutValidasi = unik.sortedWith(
+                compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+                    .thenBy { it.subMenempel }
+                    .thenBy { it.penyedia != "megaplay" }
+                    .thenBy { it.cadangan })
+            val tugas = urutValidasi.map { c -> lingkupValidasi.async {
+                izinValidasi.withPermit {
+                    validasi(c)?.let { kanal.trySend(it) } } } }
             val terkumpul = mutableListOf<Calon>()
             // Calon pertama diberi 12 dtk: validasi 3 permintaan berurutan
             // di 4G lambat melewati batas lama 3,5 dtk sehingga semua
@@ -343,6 +355,7 @@ object Sumber {
         val urut = lolos.sortedWith(
             compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                 .thenBy { it.subMenempel }
+                .thenBy { it.penyedia != "megaplay" }
                 .thenBy { it.cadangan }.thenBy { it.cepatMs })
         // Sisa calon bersih belum tervalidasi ikut antrean ganti-jalur
         // pemutar, beragam per penyedia: calon lolos validasi bisa
@@ -351,7 +364,9 @@ object Sumber {
         fun beragam(daftar: List<Calon>): List<Calon> {
             val perPenyedia = daftar.groupBy { it.penyedia }.values.map { grup ->
                 grup.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
-                    .thenBy { it.subMenempel }.thenBy { it.cadangan })
+                    .thenBy { it.subMenempel }
+                    .thenBy { it.penyedia != "megaplay" }
+                    .thenBy { it.cadangan })
                     .toMutableList()
             }
             val hasil = mutableListOf<Calon>()
@@ -514,8 +529,11 @@ object Sumber {
     // AniList). Salah id = salah judul, tidak boleh ditebak.
     private val cacheAnilist = mutableMapOf<Int, Int>()
 
-    private fun idAnilist(id: Int, judulTeks: String): Int {
-        synchronized(cacheAnilist) { cacheAnilist[id]?.let { return it } }
+    private fun idAnilist(id: Int, judulTeks: String): Int =
+        synchronized(cacheAnilist) { idAnilistDalam(id, judulTeks) }
+
+    private fun idAnilistDalam(id: Int, judulTeks: String): Int {
+        cacheAnilist[id]?.let { return it }
         fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
         val hasil = runCatching {
             val q = "query(\$i:Int){a:Media(idMal:\$i){id title{english romaji}}" +
@@ -546,7 +564,7 @@ object Sumber {
             }
         }.getOrDefault(0)
         // Kegagalan tidak di-cache: pencarian berikutnya mencoba lagi.
-        if (hasil > 0) synchronized(cacheAnilist) { cacheAnilist[id] = hasil }
+        if (hasil > 0) cacheAnilist[id] = hasil
         return hasil
     }
 
@@ -578,10 +596,11 @@ object Sumber {
                 .header("User-Agent", UA).build()).execute().use { r ->
                     if (r.isSuccessful) r.body?.string() else null }
         }.getOrNull()
+        val tugasEn = java.util.concurrent.CompletableFuture.supplyAsync { ambil(en) }
         val isiId = Katalog.isiSubIndonesia(id, episode)
             ?: ambil("https://anichin-23w.pages.dev/sub/$id/$episode.vtt")
             ?: return null
-        val isiEn = ambil(en) ?: return null
+        val isiEn = runCatching { tugasEn.get() }.getOrNull() ?: return null
         val cueId = cueMs(isiId); val cueEn = cueMs(isiEn)
         if (cueId.size < 20 || cueEn.size < 20) return null
         // Jumlah cue jauh beda = trek lain (tanda/karaoke), bukan dialog sama.
@@ -1056,8 +1075,10 @@ object Sumber {
                          judulTeks: String = "", donghua: Boolean = false,
                          kompiSlug: String = "", ctx: Context? = null) {
         if (ctx != null) siapkanCache(ctx)
-        // Sub Indonesia diunduh sekalian selagi penonton di Detail.
-        runCatching { Katalog.subIndonesia(id, episode) }
+        // Sub Indonesia + calon dicari paralel selagi penonton di
+        // Detail: sub tidak memblokir pintu cepat.
+        val lingkupPra = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        lingkupPra.async { runCatching { Katalog.subIndonesia(id, episode) } }
         val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
             bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
             cadanganEpisode = cadanganEpisode, judulTeks = judulTeks,
