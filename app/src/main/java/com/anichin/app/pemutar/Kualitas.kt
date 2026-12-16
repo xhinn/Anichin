@@ -5,53 +5,98 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.anichin.app.data.Calon
 
 /**
- * Pilihan kualitas nyata dari sumber terpilih.
- * Daftar diambil dari varian HLS yang benar-benar disediakan stream
- * (trek video pemutar), bukan tebakan: sumber 720p saja hanya
- * menampilkan 720p, sumber 1080/720/480/360 menampilkan keempatnya.
- * Semua pilihan nyata ditampilkan + Otomatis (keputusan pengguna
- * 2026-12-15): Otomatis mulai maks 720p supaya cepat lalu adaptif
- * naik, pilihan manual mengunci varian itu di tengah putar.
- * Semua judul maksimal 1080p, varian di atasnya tidak ditampilkan
- * dan tidak pernah dipilih.
+ * Kualitas dilebur dari SEMUA sumber (perintah pengguna
+ * 2026-12-17: "Tidak bisa dilebur supaya ada 4 kualitas?").
+ * Panel menampilkan ember 1080p/720p/480p/360p yang NYATA ada
+ * di salah satu calon bersih/selaras episode ini + Otomatis.
+ * Ember yang tidak disediakan sumber mana pun tidak ditampilkan
+ * (tidak mengarang kualitas). Memilih ember yang tidak ada di
+ * jalur kini memindahkan pemutar ke calon sumber yang punya
+ * ember itu (lihat calonUntuk + LayarPutar.onKualitas), posisi
+ * dan sub dikoreksi geser timeline antarcalon.
+ * Tinggi varian crop (mis. 1920x816) masuk ember 1080p.
+ * Maksimal 1080p selalu, varian di atasnya tidak pernah dipilih.
  */
 @UnstableApi
 object Kualitas {
-    /** Tinggi varian yang disediakan stream saat ini, terbesar dulu. */
+    val EMBER = listOf(1080, 720, 480, 360)
+
+    /** Ember kualitas dari tinggi varian nyata; null bila di luar. */
+    fun ember(tinggi: Int): Int? = when (tinggi) {
+        in 900..1080 -> 1080
+        in 600..899 -> 720
+        in 400..599 -> 480
+        in 300..399 -> 360
+        else -> null
+    }
+
+    /** Ember nyata yang disediakan satu calon. */
+    fun emberCalon(c: Calon): Set<Int> =
+        (c.kualitas + listOf(c.tinggi)).mapNotNull { ember(it) }.toSet()
+
+    fun punya(c: Calon, ember: Int): Boolean = ember in emberCalon(c)
+
+    /**
+     * Lebur ember semua calon sub (bukan dub: memilih kualitas
+     * tidak boleh diam-diam mengganti audio jadi dub) yang
+     * bersih atau sub Indonesia menempel terbukti. Calon dub
+     * hanya ikut bila tidak ada calon sub sama sekali.
+     */
+    fun lebur(calon: List<Calon>): List<Int> {
+        val sub = calon.filter { !it.dub && (it.bersih || it.subMenempel) }
+        val pakai = sub.ifEmpty { calon.filter { it.bersih || it.subMenempel } }
+        val ada = pakai.flatMap { emberCalon(it) }.toSet()
+        return EMBER.filter { it in ada }
+    }
+
+    /**
+     * Indeks calon terbaik yang punya [ember]: jalur kini dulu
+     * (tidak pindah sumber tanpa perlu), lalu bersih+selaras
+     * terbukti, bersih, sub menempel, tercepat. Dub tidak
+     * dipilih untuk kualitas. Null bila tidak ada yang punya.
+     */
+    fun calonUntuk(calon: List<Calon>, ember: Int, indeksKini: Int): Int? {
+        calon.getOrNull(indeksKini)?.takeIf { punya(it, ember) }
+            ?.let { return indeksKini }
+        return calon.withIndex()
+            .filter { !it.value.dub && (it.value.bersih || it.value.subMenempel) &&
+                punya(it.value, ember) }
+            .sortedWith(compareBy<IndexedValue<Calon>> {
+                    !(it.value.bersih && it.value.selaras) }
+                .thenBy { it.value.subMenempel }
+                .thenBy { it.value.cepatMs })
+            .firstOrNull()?.index
+    }
+
+    /** Ember varian yang disediakan stream saat ini, terbesar dulu. */
     fun tersedia(player: Player): List<Int> {
         val hasil = sortedSetOf<Int>(reverseOrder())
         for (grup in player.currentTracks.groups) {
             if (grup.type != C.TRACK_TYPE_VIDEO) continue
             for (i in 0 until grup.length) {
-                val h = grup.getTrackFormat(i).height
-                if (h in 1..1080) hasil += h
+                ember(grup.getTrackFormat(i).height)?.let { hasil += it }
             }
         }
         return hasil.toList()
     }
 
     /**
-     * Kunci kualitas manual [tinggi] (0 = Otomatis) tanpa mengulang
-     * putar: posisi dan sub tidak berubah. Maksimal 1080p selalu.
+     * Kunci ember manual [tinggi] (0 = Otomatis) di jalur kini
+     * tanpa mengulang putar: posisi dan sub tidak berubah.
+     * Trek crop dalam ember yang sama ikut dipilih (816 = 1080p).
      */
     fun pilih(player: Player, pemilih: DefaultTrackSelector, tinggi: Int) {
         val b = pemilih.buildUponParameters()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setMaxVideoSize(1920, 1080)
-        if (tinggi in 1..1080) {
+        if (tinggi in EMBER) {
             for (grup in player.currentTracks.groups) {
                 if (grup.type != C.TRACK_TYPE_VIDEO) continue
-                // Tinggi playlist bisa beda tipis dari format trek
-                // (mis. 816 vs 720 crop): pilih trek terdekat <=16px,
-                // jangan diam-diam tidak mengganti apa pun.
-                val semua = (0 until grup.length)
-                    .map { it to grup.getTrackFormat(it).height }
-                    .filter { it.second in 1..1080 }
-                val terdekat = semua.minByOrNull { kotlin.math.abs(it.second - tinggi) }
-                    ?.takeIf { kotlin.math.abs(it.second - tinggi) <= 16 }?.second
-                val indeks = semua.filter { it.second == terdekat }.map { it.first }
+                val indeks = (0 until grup.length).filter {
+                    ember(grup.getTrackFormat(it).height) == tinggi }
                 if (indeks.isNotEmpty()) {
                     b.addOverride(TrackSelectionOverride(grup.mediaTrackGroup, indeks))
                     break
@@ -61,19 +106,16 @@ object Kualitas {
         pemilih.parameters = b.build()
     }
 
-    /** Tinggi varian yang sedang diputar; 0 bila belum diketahui. */
+    /** Ember varian yang sedang diputar; 0 bila belum diketahui. */
     fun terpilih(player: Player): Int {
         for (grup in player.currentTracks.groups) {
             if (grup.type != C.TRACK_TYPE_VIDEO) continue
             for (i in 0 until grup.length) {
                 if (grup.isTrackSelected(i)) {
-                    val h = grup.getTrackFormat(i).height
-                    if (h > 0) return h
+                    ember(grup.getTrackFormat(i).height)?.let { return it }
                 }
             }
         }
         return 0
     }
-
 }
-

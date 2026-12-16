@@ -1034,6 +1034,43 @@ object Sumber {
             cepatMs = System.currentTimeMillis() - t0)
     }.getOrNull()
 
+    /**
+     * Lengkapi daftar kualitas nyata calon yang belum tervalidasi
+     * (antrean ganti-jalur) dengan membaca master HLS saja, paralel,
+     * tanpa segmen: panel kualitas lebur semua sumber butuh tahu
+     * ember tiap calon sebelum penonton memilih. Dijalankan di
+     * latar sesudah putar mulai, tidak menahan frame pertama.
+     * Gagal probe = calon apa adanya (ember tidak dikarang).
+     */
+    suspend fun lengkapiKualitas(calon: List<Calon>): List<Calon> =
+        withContext(Dispatchers.IO) {
+            calon.map { c ->
+                async {
+                    if (c.kualitas.isNotEmpty() || c.subMenempel ||
+                        c.url.contains(".mp4") ||
+                        c.url.contains("pixeldrain.com/api/file/") ||
+                        c.url.contains("googlevideo.com/videoplayback")) c
+                    else runCatching {
+                        val klien = Katalog.http.newBuilder()
+                            .callTimeout(5, TimeUnit.SECONDS).build()
+                        val master = klien.newCall(permintaan(c, c.url))
+                            .execute().use { r ->
+                                if (r.isSuccessful) r.body?.string() else null }
+                            ?.takeIf { it.contains("#EXTM3U") }
+                        val kualitas = master?.let {
+                            Regex("RESOLUTION=\\d+x(\\d+)").findAll(it)
+                                .map { m -> m.groupValues[1].toInt() }
+                                .filter { h -> h in 1..1080 }
+                                .distinct().sortedDescending().toList() }
+                            ?: emptyList()
+                        if (kualitas.isEmpty()) c else c.copy(
+                            kualitas = kualitas,
+                            tinggi = maxOf(c.tinggi, kualitas.max()))
+                    }.getOrDefault(c)
+                }
+            }.map { it.await() }
+        }
+
     /** Pencarian katalog sumber untuk Jelajah di luar katalog siap. */
     suspend fun cari(q: String): List<Judul> = withContext(Dispatchers.IO) {
         runCatching {

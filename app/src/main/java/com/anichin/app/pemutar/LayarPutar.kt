@@ -169,7 +169,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var tanpaBingkai by remember { mutableLongStateOf(0L) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sudahCariUlang by remember { mutableIntStateOf(0) }
-    // Pilihan kualitas nyata dari varian stream terpilih; 0 = Otomatis.
+    // Panel kualitas LEBUR semua sumber: ember 1080/720/480/360
+    // nyata dari semua calon + Otomatis (0). Pilih ember di luar
+    // jalur kini = pindah calon sumber yang punya ember itu.
     var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
     var kualitasJalan by remember { mutableIntStateOf(0) }
     var kualitasPilih by remember { mutableIntStateOf(0) }
@@ -241,8 +243,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // Pilihan kualitas tampil sejak awal dari varian master calon
         // (validasi), digabung trek pemutar begitu terbaca. Pilihan
         // manual penonton dipertahankan saat ganti calon/sub.
-        kualitasAda = c.kualitas.ifEmpty {
-            if (c.tinggi in 1..1080) listOf(c.tinggi) else emptyList() }
+        kualitasAda = Kualitas.lebur(calon.ifEmpty { listOf(c) })
         kualitasJalan = 0
         pemilih.parameters = pemilih.buildUponParameters()
             .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
@@ -271,7 +272,17 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             runCatching { java.net.URI(c.url).host }.getOrNull()
                 ?.let { hostMati = hostMati + it }
         }
-        if (berikutnya < calon.size) {
+        // Gagal jalur saat kualitas manual dipilih: lompat ke calon
+        // berikutnya yang punya ember itu, jangan turun kualitas
+        // diam-diam. Tidak ada = urutan biasa.
+        val tujuan = if (kualitasPilih > 0 && berikutnya < calon.size &&
+            !Kualitas.punya(calon[berikutnya], kualitasPilih))
+            (berikutnya until calon.size).firstOrNull {
+                !calon[it].dub && Kualitas.punya(calon[it], kualitasPilih) }
+                ?: berikutnya
+        else berikutnya
+        if (tujuan < calon.size) {
+            val berikutnya = tujuan
             // Koreksi posisi sebesar selisih geser timeline antarcalon,
             // supaya adegan dan sub tidak melompat saat ganti calon.
             val koreksi = calon[berikutnya].geserSubMs -
@@ -384,6 +395,23 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         }
     }
 
+    // Ember calon antrean ganti-jalur dilengkapi di latar (probe
+    // master saja) supaya panel lebur lengkap 4 kualitas nyata;
+    // frame pertama tidak ditahan. Url yang sudah diprobe tidak
+    // diulang walau gagal.
+    var sudahProbeKualitas by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(calon) {
+        kualitasAda = Kualitas.lebur(calon)
+        val perlu = calon.filter { it.kualitas.isEmpty() && !it.subMenempel &&
+            it.url !in sudahProbeKualitas }
+        if (perlu.isNotEmpty()) {
+            sudahProbeKualitas = sudahProbeKualitas + perlu.map { it.url }
+            val lengkap = Sumber.lengkapiKualitas(calon)
+            if (lengkap != calon) calon = lengkap
+            kualitasAda = Kualitas.lebur(lengkap)
+        }
+    }
+
     // Overlay subtitle: ambil VTT terpilih, gambar cue mengikuti posisi.
     LaunchedEffect(pilihanSub, subId, indeks, calon) {
         // Calon sub menempel: overlay mati, cue tidak dimuat sama sekali.
@@ -427,8 +455,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 // Gabung varian master calon + trek pemutar: salah satu
                 // kosong tidak membuat pilihan kualitas hilang.
-                kualitasAda = (kualitasAda + Kualitas.tersedia(player))
-                    .filter { it in 1..1080 }.distinct().sortedDescending()
+                kualitasAda = (Kualitas.lebur(calon) + Kualitas.tersedia(player))
+                    .distinct().sortedDescending()
                 kualitasJalan = Kualitas.terpilih(player)
                 if (kualitasPilih > 0) Kualitas.pilih(player, pemilih, kualitasPilih)
             }
@@ -480,7 +508,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             kualitasJalan = Kualitas.terpilih(player)
             val dariTrek = Kualitas.tersedia(player)
             if (dariTrek.isNotEmpty()) kualitasAda =
-                (kualitasAda + dariTrek).filter { it in 1..1080 }
+                (Kualitas.lebur(calon) + dariTrek)
                     .distinct().sortedDescending()
             // Durasi katalog tetap tampil sampai pemutar tahu durasi asli.
             if (player.duration > 0) durasi = player.duration
@@ -689,7 +717,18 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         kualitasPilih = kualitasPilih,
         onKualitas = { h ->
             kualitasPilih = h; panel = false
-            Kualitas.pilih(player, pemilih, h)
+            if (h == 0) Kualitas.pilih(player, pemilih, 0)
+            else {
+                // Ember ada di jalur kini: kunci trek saja. Tidak
+                // ada: pindah ke calon sumber yang punya ember itu
+                // (bersih+selaras dulu), posisi dikoreksi geser
+                // timeline di gantiCalon, sub tetap pas. Jalur lama
+                // tidak di-blacklist: bukan jalur mati.
+                val tujuan = Kualitas.calonUntuk(calon, h, indeks)
+                if (tujuan == null || tujuan == indeks)
+                    Kualitas.pilih(player, pemilih, h)
+                else gantiCalon(tujuan, blacklist = false)
+            }
         },
         onCalon = { i -> panel = false; gantiCalon(i) },
         modifier = Modifier.align(Alignment.TopEnd)

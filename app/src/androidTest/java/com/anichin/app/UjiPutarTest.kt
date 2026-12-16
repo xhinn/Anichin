@@ -299,6 +299,24 @@ class UjiPutarTest {
                 assertTrue("kualitas aktif tidak diketahui id=$id", jalan > 0)
                 assertTrue("kualitas aktif bukan varian sumber id=$id",
                     jalan in ada)
+                // Lebur semua sumber: panel ember 1080/720/480/360
+                // nyata dari semua calon (probe master antrean dulu),
+                // tiap ember punya calon sumber yang menyediakannya.
+                val lengkap = runBlocking { Sumber.lengkapiKualitas(calon) }
+                val lebur = Kualitas.lebur(lengkap)
+                Log.i("UjiPutar", "id=$id kualitasLebur=$lebur " +
+                    "perCalon=${lengkap.map { Kualitas.emberCalon(it) }}")
+                assertTrue("lebur kualitas kosong id=$id", lebur.isNotEmpty())
+                assertTrue("ember di luar 1080/720/480/360 id=$id lebur=$lebur",
+                    lebur.all { it in Kualitas.EMBER })
+                assertTrue("lebur lebih sempit dari jalur kini id=$id",
+                    lebur.containsAll(ada))
+                for (e in lebur) {
+                    val tujuan = Kualitas.calonUntuk(lengkap, e, 0)
+                    assertTrue("ember ${e}p tanpa calon sumber id=$id",
+                        tujuan != null && Kualitas.punya(lengkap[tujuan], e) &&
+                            !lengkap[tujuan].dub)
+                }
             }
             InstrumentationRegistry.getInstrumentation().runOnMainSync { player.release() }
             if (frame.get() && posisi > lompatKe + 2000 && (subId == null || trekTeksTerpilih)) { berhasil = true; break }
