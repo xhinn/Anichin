@@ -179,7 +179,8 @@ object Sumber {
                       tolakPenyedia: List<String> = emptyList(),
                       cadanganEpisode: List<Int> = emptyList(),
                       judulTeks: String = "", donghua: Boolean = false,
-                      kompiSlug: String = ""): List<Calon> = withContext(Dispatchers.IO) {
+                      kompiSlug: String = "",
+                      tungguSemua: Boolean = false): List<Calon> = withContext(Dispatchers.IO) {
         // Pengecualian per judul ikut kunci cache: katalog berubah,
         // calon lama dengan aturan lama tidak boleh terpakai lagi.
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
@@ -299,6 +300,11 @@ object Sumber {
                 val pintuSiap = terkumpulSumber.any {
                     it.penyedia in PINTU_CEPAT && it.bersih && it.selaras && !it.dub }
                 val batas = when {
+                    // Lengkapi kualitas di latar: semua sumber ditunggu
+                    // (Steins;Gate ep1 panel hanya 1080/360 karena
+                    // balapan memotong sumber ber-720/480 sebelum
+                    // terkumpul, laporan pengguna 2026-12-17).
+                    tungguSemua -> mulaiSumber + 15000
                     pintuSiap -> bersihSejak + 800
                     adaBersih && penyediaBersih >= 2 -> bersihSejak + 600
                     adaBersih -> bersihSejak + 2500
@@ -320,7 +326,8 @@ object Sumber {
                 if (bersihApapunSejak == 0L &&
                     terkumpulSumber.any { it.bersih || it.subMenempel })
                     bersihApapunSejak = System.currentTimeMillis()
-                if (terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
+                if (!tungguSemua &&
+                    terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
                     terkumpulSumber.filter { it.bersih && !it.dub }
                         .map { it.penyedia }.distinct().size >= 2 &&
                     System.currentTimeMillis() - bersihSejak >= 600) break
@@ -356,6 +363,7 @@ object Sumber {
             val mulai = System.currentTimeMillis()
             while (terkumpul.size < 6 && terkumpul.size < unik.size) {
                 val batas = when {
+                    tungguSemua -> mulai + 12000
                     terkumpul.isEmpty() -> mulai + 12000
                     terkumpul.none { !it.dub && it.selaras } -> mulai + 3000
                     else -> mulai + 2500
@@ -367,13 +375,13 @@ object Sumber {
                 // Dua calon lolos dan salah satunya bersih+selaras:
                 // cukup untuk mulai + satu cadangan ganti jalur.
                 // Menunggu calon ke-3/4 hanya menambah memuat.
-                if (terkumpul.size >= 2 && terkumpul.any {
+                if (!tungguSemua && terkumpul.size >= 2 && terkumpul.any {
                         !it.dub && it.selaras && !it.subMenempel }) break
                 // Satu calon selaras lolos validasi segmen di jaringan
                 // HP dan sudah 1,5 dtk: cukup untuk mulai, cadangan
                 // menyusul dari antrean sisa. Menunggu calon kedua
                 // hanya menambah memuat.
-                if (terkumpul.any { !it.dub && it.selaras && !it.subMenempel } &&
+                if (!tungguSemua && terkumpul.any { !it.dub && it.selaras && !it.subMenempel } &&
                     System.currentTimeMillis() - mulai >= 1500) break
             }
             terkumpul
@@ -1218,9 +1226,7 @@ object Sumber {
         val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") && !it.contains("copy-notice") } ?: return null
         // Semua varian nyata master (maks 1080p) untuk panel kualitas;
         // varian di atas 1080p tidak ditampilkan dan tidak dipilih.
-        val kualitas = Regex("RESOLUTION=\\d+x(\\d+)").findAll(master)
-            .map { it.groupValues[1].toInt() }.filter { it in 1..1080 }
-            .distinct().sortedDescending().toList()
+        val kualitas = kualitasDariMaster(master)
         val tinggi = kualitas.maxOrNull() ?: 0
         // Pilih varian <=720p supaya frame pertama cepat; tanpa varian = daftar segmen.
         var daftar = master; var basisDaftar = c.url
@@ -1249,6 +1255,21 @@ object Sumber {
     }.getOrNull()
 
     /**
+     * Tinggi varian nyata dari master HLS: RESOLUTION=1280x720,
+     * atau NAME="720p" pada master tanpa RESOLUTION (sebagian
+     * penyedia). Tanpa ini ember 720/480 hilang dari panel lebur
+     * walau jalurnya ada. Maks 1080p, tidak mengarang.
+     */
+    fun kualitasDariMaster(master: String): List<Int> {
+        val dariResolusi = Regex("RESOLUTION=\\s*\\d+x(\\d+)")
+            .findAll(master).map { it.groupValues[1].toInt() }
+        val dariNama = Regex("NAME=\"(\\d{3,4})p\"")
+            .findAll(master).map { it.groupValues[1].toInt() }
+        return (dariResolusi + dariNama).filter { it in 1..1080 }
+            .distinct().sortedDescending().toList()
+    }
+
+    /**
      * Lengkapi daftar kualitas nyata calon yang belum tervalidasi
      * (antrean ganti-jalur) dengan membaca master HLS saja, paralel,
      * tanpa segmen: panel kualitas lebur semua sumber butuh tahu
@@ -1271,11 +1292,7 @@ object Sumber {
                             .execute().use { r ->
                                 if (r.isSuccessful) r.body?.string() else null }
                             ?.takeIf { it.contains("#EXTM3U") }
-                        val kualitas = master?.let {
-                            Regex("RESOLUTION=\\d+x(\\d+)").findAll(it)
-                                .map { m -> m.groupValues[1].toInt() }
-                                .filter { h -> h in 1..1080 }
-                                .distinct().sortedDescending().toList() }
+                        val kualitas = master?.let { kualitasDariMaster(it) }
                             ?: emptyList()
                         if (kualitas.isEmpty()) c else c.copy(
                             kualitas = kualitas,

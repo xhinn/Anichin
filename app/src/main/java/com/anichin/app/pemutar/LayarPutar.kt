@@ -413,18 +413,58 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
 
     // Ember calon antrean ganti-jalur dilengkapi di latar (probe
     // master saja) supaya panel lebur lengkap 4 kualitas nyata;
-    // frame pertama tidak ditahan. Url yang sudah diprobe tidak
-    // diulang walau gagal.
-    var sudahProbeKualitas by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // frame pertama tidak ditahan. Probe gagal diulang sekali
+    // lagi sesudah jeda: dulu url ditandai sudah-diprobe SEBELUM
+    // probe jalan, jadi satu kegagalan 4G membuat ember 720/480
+    // hilang seumur layar (Steins;Gate ep1 2026-12-17).
+    var percobaanProbe by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     LaunchedEffect(calon) {
         kualitasAda = Kualitas.lebur(calon)
         val perlu = calon.filter { it.kualitas.isEmpty() && !it.subMenempel &&
-            it.url !in sudahProbeKualitas }
+            (percobaanProbe[it.url] ?: 0) < 2 }
         if (perlu.isNotEmpty()) {
-            sudahProbeKualitas = sudahProbeKualitas + perlu.map { it.url }
+            if (perlu.any { (percobaanProbe[it.url] ?: 0) >= 1 }) delay(3000)
+            percobaanProbe = percobaanProbe +
+                perlu.associate { it.url to ((percobaanProbe[it.url] ?: 0) + 1) }
             val lengkap = Sumber.lengkapiKualitas(calon)
             if (lengkap != calon) calon = lengkap
             kualitasAda = Kualitas.lebur(lengkap)
+        }
+    }
+
+    // Balapan awal memotong sumber lambat demi frame pertama
+    // cepat, jadi panel lebur bisa kehilangan ember sumber yang
+    // belum terkumpul (Steins;Gate ep1 hanya 1080/360 padahal
+    // jalur 720/480 ada). Sesudah putar mulai, semua sumber
+    // dicari lengkap sekali di latar dan calon barunya ditambah
+    // ke antrean (indeks/jalur kini tidak berubah), embernya
+    // dilengkapi probe di atas. Berlaku semua judul/episode.
+    var sudahLengkapiSumber by remember(judul.id, episode) {
+        mutableStateOf(false) }
+    LaunchedEffect(calon.isNotEmpty(), judul.id, episode) {
+        if (calon.isEmpty() || sudahLengkapiSumber) return@LaunchedEffect
+        sudahLengkapiSumber = true
+        delay(800)
+        val lengkap = runCatching { Sumber.calon(judul.id, episode,
+            paksaSegar = true, tungguSemua = true,
+            cadanganId = judul.cadanganId,
+            cadanganRute = judul.cadanganRute,
+            bersihTambahan = judul.bersihTambahan,
+            tolakPenyedia = judul.tolakPenyedia,
+            cadanganEpisode = judul.cadanganEpisode,
+            judulTeks = judul.judul, donghua = "donghua" in judul.baris,
+            kompiSlug = judul.kompiSlug) }.getOrDefault(emptyList())
+        if (lengkap.isNotEmpty()) {
+            val perUrl = lengkap.associateBy { it.url }
+            val gabung = calon.map { lama ->
+                val baru = perUrl[lama.url]
+                if (baru != null && baru.kualitas.size > lama.kualitas.size)
+                    lama.copy(kualitas = baru.kualitas,
+                        tinggi = maxOf(lama.tinggi, baru.tinggi))
+                else lama
+            } + lengkap.filter { c -> calon.none { it.url == c.url } }
+            if (gabung != calon) calon = gabung
+            kualitasAda = Kualitas.lebur(gabung)
         }
     }
 

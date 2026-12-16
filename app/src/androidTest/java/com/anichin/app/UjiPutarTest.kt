@@ -186,6 +186,42 @@ class UjiPutarTest {
     }
 
     @Test
+    fun leburKualitasSteinsGateLengkap() {
+        // Laporan pengguna 2026-12-17: panel Steins;Gate ep1 hanya
+        // Otomatis/1080p/360p padahal jalur 720p (dan 480p pintu
+        // cepat) ada. Pencarian lengkap semua sumber + probe master
+        // wajib melebur ember nyata itu ke panel, semua judul.
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val katalog = runBlocking { Katalog.muat(ctx) }
+        val steins = katalog.first { it.id == 9253 }
+        val calon = runBlocking { Sumber.calon(9253, 1, paksaSegar = true,
+            tungguSemua = true, cadanganId = steins.cadanganId,
+            cadanganRute = steins.cadanganRute,
+            bersihTambahan = steins.bersihTambahan,
+            tolakPenyedia = steins.tolakPenyedia,
+            cadanganEpisode = steins.cadanganEpisode,
+            judulTeks = steins.judul, kompiSlug = steins.kompiSlug) }
+        val lengkap = runBlocking { Sumber.lengkapiKualitas(calon) }
+        val lebur = Kualitas.lebur(lengkap)
+        Log.i("UjiPutar", "steins penyedia=${lengkap.map { it.penyedia }} " +
+            "kualitas=${lengkap.map { it.kualitas }} lebur=$lebur")
+        assertTrue("calon Steins kosong", lengkap.isNotEmpty())
+        assertTrue("720p hilang dari lebur Steins: $lebur", 720 in lebur)
+        assertTrue("1080p hilang dari lebur Steins: $lebur", 1080 in lebur)
+        // 480p wajib tampil bila ada jalur bersih yang menyediakannya.
+        val ada480 = lengkap.any { !it.dub && (it.bersih || it.subMenempel) &&
+            480 in Kualitas.emberCalon(it) }
+        assertTrue("480p ada di jalur tapi hilang dari lebur: $lebur",
+            !ada480 || 480 in lebur)
+        // Master tanpa RESOLUTION, hanya NAME="720p": tetap terbaca.
+        val namaSaja = Sumber.kualitasDariMaster(
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,NAME=\"720p\"\na.m3u8\n" +
+            "#EXT-X-STREAM-INF:BANDWIDTH=2,NAME=\"480p\"\nb.m3u8")
+        assertTrue("parser NAME gagal: $namaSaja",
+            namaSaja == listOf(720, 480))
+    }
+
+    @Test
     fun gayaSubRapiDiAtasSeekBar() {
         // Laporan pengguna: sub berlatar hitam lebar menutupi kontrol.
         // Gambar SubOverlay asli di kotak video 16:9, periksa posisinya.
