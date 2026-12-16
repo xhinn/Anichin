@@ -85,8 +85,11 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -111,6 +114,47 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
+
+/**
+ * Jeda ulang muat pemutar (pola aplikasi streaming matang):
+ * 403/404/410 tidak pernah sembuh dengan mengulang URL yang sama
+ * (token kedaluwarsa/header ditolak), jadi langsung fatal supaya
+ * ganti calon jalan. Galat lain diulang singkat 0,5-1 detik.
+ * [bawaan] adalah keputusan kebijakan Media3; TIME_UNSET darinya
+ * (parser dll) tetap dihormati.
+ */
+internal fun jedaUlangMs(kodeHttp: Int?, jumlahGalat: Int, bawaan: Long): Long =
+    when {
+        kodeHttp == 403 || kodeHttp == 404 || kodeHttp == 410 -> C.TIME_UNSET
+        bawaan == C.TIME_UNSET -> C.TIME_UNSET
+        else -> minOf(jumlahGalat.coerceAtLeast(1) * 500L, 1_000L)
+    }
+
+/**
+ * Retry satu lapis untuk banyak calon: manifest cukup 1x ulang
+ * (host mati cepat ditinggalkan ke calon berikut), segmen media
+ * 3x (galat sesaat lebih murah diulang di tempat daripada ganti
+ * calon dan menggeser posisi/sub).
+ */
+@OptIn(UnstableApi::class)
+internal fun kebijakanGalatPutar(): LoadErrorHandlingPolicy =
+    object : DefaultLoadErrorHandlingPolicy() {
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+            if (dataType == C.DATA_TYPE_MANIFEST) 1 else 3
+
+        override fun getRetryDelayMsFor(
+            loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            var sebab: Throwable? = loadErrorInfo.exception
+            var kode: Int? = null
+            while (sebab != null && kode == null) {
+                if (sebab is HttpDataSource.InvalidResponseCodeException)
+                    kode = sebab.responseCode
+                sebab = sebab.cause
+            }
+            return jedaUlangMs(kode, loadErrorInfo.errorCount,
+                super.getRetryDelayMsFor(loadErrorInfo))
+        }
+    }
 
 private fun Context.cariActivity(): Activity? {
     var c: Context? = this
@@ -189,11 +233,15 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     val player = remember {
         Sumber.siapkanCache(ctx)
         ExoPlayer.Builder(ctx).setTrackSelector(pemilih)
-            // Buffer siap 20-60 dtk, mulai sesudah 0,8 dtk buffer,
-            // lanjut sesudah macet cukup 1,5 dtk: mulai cepat tapi
-            // tidak gampang tersendat di 4G naik-turun.
+            // Meter bersama: ABR membaca estimasi jaringan yang sama
+            // dengan yang mengunduh segmen, bertahan antar-episode.
+            .setBandwidthMeter(Sumber.meterBandwidth(ctx))
+            // Buffer siap 30-60 dtk, mulai sesudah 0,8 dtk buffer,
+            // lanjut sesudah macet 2,5 dtk: mulai tetap cepat, tapi
+            // bangkit dengan buffer terlalu tipis di jaringan yang
+            // baru terbukti lambat hanya menjadwalkan macet berikut.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, 60_000, 800, 1_500)
+                .setBufferDurationsMs(30_000, 60_000, 800, 2_500)
                 // Utamakan durasi buffer daripada ukuran byte: di 4G
                 // naik-turun kualitas varian berubah, target waktu
                 // buffer tetap tercapai (fitur Media3 terbuka).
@@ -243,6 +291,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // calon lolos validasi OkHttp di HP tetapi gagal dimuat
         // pemutar di semua judul (laporan pengguna 2026-12-17).
         val pabrik = OkHttpDataSource.Factory(Katalog.http)
+            // Byte segmen ikut terukur meter bersama di atas.
+            .setTransferListener(Sumber.meterBandwidth(ctx).transferListener)
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
@@ -275,7 +325,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // Tanpa CacheDataSource: playlist HLS ikut ter-cache dan
         // segmen pra-ambil setengah jadi bisa meracuni pemutaran
         // berikutnya (stuck memuat semua judul 2026-12-17).
-        player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), posisiAwal)
+        player.setMediaSource(DefaultMediaSourceFactory(pabrik)
+            .setLoadErrorHandlingPolicy(kebijakanGalatPutar())
+            .createMediaSource(item), posisiAwal)
         player.prepare(); player.playWhenReady = true
         bingkai = false
     }

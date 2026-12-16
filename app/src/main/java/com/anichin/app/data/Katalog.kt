@@ -3,6 +3,7 @@ package com.anichin.app.data
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -33,6 +34,11 @@ object Katalog {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        // Satu kolam bersama katalog+validasi+pra-ambil+pemutar
+        // (pola aplikasi streaming matang/Media3): 10 koneksi idle
+        // 5 menit, jabat tangan TLS host segmen dipakai ulang saat
+        // ganti calon/episode, bukan dibangun dari nol di 4G.
+        .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
         .dispatcher(okhttp3.Dispatcher().apply {
             // Validasi calon paralel tidak boleh antre di batas bawaan OkHttp.
             maxRequests = 64; maxRequestsPerHost = 16

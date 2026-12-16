@@ -14,6 +14,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.anichin.app.pemutar.Subtitel
+import com.anichin.app.pemutar.jedaUlangMs
+import com.anichin.app.pemutar.kebijakanGalatPutar
 import okhttp3.Request
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -47,6 +49,25 @@ import org.junit.runner.RunWith
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
 class UjiPutarTest {
+
+    @Test
+    fun kebijakanUlangCepatMenyerahKeCalonBerikut() {
+        // 403/404/410: ulang URL sama tidak menyembuhkan, langsung
+        // fatal supaya ganti calon. Galat lain: jeda singkat.
+        assertTrue(jedaUlangMs(403, 1, 0) == C.TIME_UNSET)
+        assertTrue(jedaUlangMs(404, 1, 0) == C.TIME_UNSET)
+        assertTrue(jedaUlangMs(410, 2, 1000) == C.TIME_UNSET)
+        assertTrue(jedaUlangMs(500, 1, 0) == 500L)
+        assertTrue(jedaUlangMs(503, 3, 2000) == 1000L)
+        assertTrue(jedaUlangMs(null, 1, C.TIME_UNSET) == C.TIME_UNSET)
+        val kebijakan = kebijakanGalatPutar()
+        assertTrue(kebijakan.getMinimumLoadableRetryCount(
+            C.DATA_TYPE_MANIFEST) == 1)
+        assertTrue(kebijakan.getMinimumLoadableRetryCount(
+            C.DATA_TYPE_MEDIA) == 3)
+        Log.i("UjiPutar", "kebijakanUlang manifest=1 media=3 " +
+            "403/404/410 langsung ganti calon")
+    }
 
     @Test
     fun berandaPenuhDanPutarJudulNyata() {
@@ -345,8 +366,11 @@ class UjiPutarTest {
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
                 }
                 player = ExoPlayer.Builder(ctx).setTrackSelector(pemilih)
+                    .setBandwidthMeter(Sumber.meterBandwidth(ctx))
                     .setLoadControl(DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(20_000, 60_000, 800, 1_500).build())
+                        .setBufferDurationsMs(30_000, 60_000, 800, 2_500)
+                        .setPrioritizeTimeOverSizeThresholds(true)
+                        .setBackBuffer(30_000, true).build())
                     .build()
                 aktivitas?.let { act ->
                     val pv = androidx.media3.ui.PlayerView(act)
@@ -370,11 +394,15 @@ class UjiPutarTest {
                     .apply { if (!mp4) setMimeType(MimeTypes.APPLICATION_M3U8) }
                     .setSubtitleConfigurations(subs).build()
                 val pabrik = OkHttpDataSource.Factory(Katalog.http)
+                    .setTransferListener(
+                        Sumber.meterBandwidth(ctx).transferListener)
                     .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
                         "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
                     .setDefaultRequestProperties(
                         c.headers.ifEmpty { mapOf("Referer" to c.referer) })
-                player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), lompatKe)
+                player.setMediaSource(DefaultMediaSourceFactory(pabrik)
+                    .setLoadErrorHandlingPolicy(kebijakanGalatPutar())
+                    .createMediaSource(item), lompatKe)
                 player.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { frame.set(true) }
                     override fun onPlayerError(error: PlaybackException) { latch.countDown() }

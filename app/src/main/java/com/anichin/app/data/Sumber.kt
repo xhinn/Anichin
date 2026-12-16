@@ -11,7 +11,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.common.C
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +73,34 @@ object Sumber {
     // Detail / pemutaran sebelumnya tidak diunduh ulang, jadi ketuk
     // Putar dan ganti jalur mulai dari segmen lokal, bukan jaringan.
     @Volatile private var cacheSegmen: SimpleCache? = null
+
+    // Meter bandwidth bersama seumur proses (pola Media3): estimasi
+    // jaringan yang terukur di episode/calon sebelumnya dipakai ABR
+    // episode berikut, tidak menebak dari nol tiap pemutar dibuat.
+    // Tebakan awal konservatif per jenis jaringan supaya segmen
+    // pertama tidak langsung 1080p di 4G lambat; ABR naik sendiri
+    // sesudah segmen sehat terukur. Ditulis mandiri dari dokumentasi
+    // resmi, tanpa kode salinan.
+    @Volatile private var meter: DefaultBandwidthMeter? = null
+
+    @OptIn(UnstableApi::class)
+    fun meterBandwidth(ctx: Context): DefaultBandwidthMeter {
+        meter?.let { return it }
+        synchronized(this) {
+            meter?.let { return it }
+            val baru = DefaultBandwidthMeter.Builder(ctx.applicationContext)
+                .setInitialBitrateEstimate(C.NETWORK_TYPE_2G, 300_000)
+                .setInitialBitrateEstimate(C.NETWORK_TYPE_3G, 700_000)
+                .setInitialBitrateEstimate(C.NETWORK_TYPE_4G, 1_200_000)
+                .setInitialBitrateEstimate(C.NETWORK_TYPE_5G, 3_000_000)
+                .setInitialBitrateEstimate(C.NETWORK_TYPE_WIFI, 4_000_000)
+                .setInitialBitrateEstimate(C.NETWORK_TYPE_ETHERNET, 8_000_000)
+                .setInitialBitrateEstimate(1_000_000)
+                .build()
+            meter = baru
+            return baru
+        }
+    }
 
     @OptIn(UnstableApi::class)
     fun siapkanCache(ctx: Context) {
