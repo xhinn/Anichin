@@ -169,6 +169,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var tanpaBingkai by remember { mutableLongStateOf(0L) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sudahCariUlang by remember { mutableIntStateOf(0) }
+    var hostSuksesTercatat by remember { mutableStateOf<String?>(null) }
     // Panel kualitas LEBUR semua sumber: ember 1080/720/480/360
     // nyata dari semua calon + Otomatis (0). Pilih ember di luar
     // jalur kini = pindah calon sumber yang punya ember itu.
@@ -192,7 +193,14 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // lanjut sesudah macet cukup 1,5 dtk: mulai cepat tapi
             // tidak gampang tersendat di 4G naik-turun.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, 60_000, 800, 1_500).build())
+                .setBufferDurationsMs(20_000, 60_000, 800, 1_500)
+                // Utamakan durasi buffer daripada ukuran byte: di 4G
+                // naik-turun kualitas varian berubah, target waktu
+                // buffer tetap tercapai (fitur Media3 terbuka).
+                .setPrioritizeTimeOverSizeThresholds(true)
+                // Simpan 30 dtk ke belakang: geser mundur tidak
+                // mengunduh ulang segmen yang baru diputar.
+                .setBackBuffer(30_000, true).build())
             .build()
     }
 
@@ -270,7 +278,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     fun gantiCalon(berikutnya: Int, blacklist: Boolean = true) {
         if (blacklist) calon.getOrNull(indeks)?.let { c ->
             runCatching { java.net.URI(c.url).host }.getOrNull()
-                ?.let { hostMati = hostMati + it }
+                ?.let { hostMati = hostMati + it
+                    // Host gagal dicatat lokal: episode berikut host
+                    // ini turun antrean, tidak dicoba pertama lagi.
+                    Simpanan.catatHost(ctx, it, sukses = false) }
         }
         // Gagal jalur saat kualitas manual dipilih: lompat ke calon
         // berikutnya yang punya ember itu, jangan turun kualitas
@@ -311,7 +322,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     kompiSlug = judul.kompiSlug)
                 memuat = false
                 if (baru.isEmpty()) gagal = true
-                else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
+                else { calon = Simpanan.urutSehat(ctx, baru); indeks = 0; siapkan(calon[0], posisi) }
             }
         } else { gagal = true; memuat = false }
     }
@@ -342,7 +353,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             } else baru
             memuat = false
             if (akhir.isEmpty()) gagal = true
-            else { calon = akhir; indeks = 0; siapkan(akhir[0], posisi) }
+            else { calon = Simpanan.urutSehat(ctx, akhir); indeks = 0; siapkan(calon[0], posisi) }
         }
     }
 
@@ -377,14 +388,14 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 }
             }
         }
-        calon = withTimeoutOrNull(24000) {
+        calon = Simpanan.urutSehat(ctx, withTimeoutOrNull(24000) {
             Sumber.calon(judul.id, episode, cadanganId = judul.cadanganId,
             cadanganRute = judul.cadanganRute,
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug) } ?: emptyList()
+                    kompiSlug = judul.kompiSlug) } ?: emptyList())
         if (calon.isEmpty()) { gagal = true; memuat = false }
         else {
             val awal = Simpanan.progresJudul(ctx, judul.id)
@@ -451,7 +462,18 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     DisposableEffect(player) {
         val pendengar = object : Player.Listener {
             override fun onIsPlayingChanged(p: Boolean) { main = p }
-            override fun onRenderedFirstFrame() { bingkai = true; gagal = false; memuat = false }
+            override fun onRenderedFirstFrame() {
+                bingkai = true; gagal = false; memuat = false
+                // Frame pertama = host terbukti sehat di jaringan HP
+                // ini; catat lokal sekali per calon (QoE Media3).
+                calon.getOrNull(indeks)?.let { c ->
+                    if (hostSuksesTercatat != c.url) {
+                        hostSuksesTercatat = c.url
+                        runCatching { java.net.URI(c.url).host }.getOrNull()
+                            ?.let { Simpanan.catatHost(ctx, it, sukses = true) }
+                    }
+                }
+            }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 // Gabung varian master calon + trek pemutar: salah satu
                 // kosong tidak membuat pilihan kualitas hilang.
@@ -730,7 +752,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 else gantiCalon(tujuan, blacklist = false)
             }
         },
-        onCalon = { i -> panel = false; gantiCalon(i) },
+        onCalon = { i -> panel = false; gantiCalon(i, blacklist = false) },
         modifier = Modifier.align(Alignment.TopEnd)
             .statusBarsPadding().padding(top = 64.dp, end = 12.dp))
     }
