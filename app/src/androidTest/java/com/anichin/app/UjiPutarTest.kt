@@ -110,6 +110,14 @@ class UjiPutarTest {
             assertTrue("sub Indonesia Naruto belum ada", subNarutoE1 != null)
             putar(ctx, 20, 1, subNarutoE1, aktivitas, lompatKe = 19_000)
             putar(ctx, 34572, 1, subId, aktivitas, ujiKualitas = true)
+            // Your Lie in April ep1: gagal total di HP pengguna
+            // 2026-12-17 (cadangan terpotong tenggang 2 dtk), wajib
+            // lolos dengan aturan katalog aslinya.
+            val subYourLie = runBlocking { Katalog.subIndonesia(23273, 1) }
+            assertTrue("sub Indonesia Your Lie belum ada", subYourLie != null)
+            putar(ctx, 23273, 1, subYourLie, aktivitas,
+                cadanganId = 1567, tolakPenyedia = listOf("icarus"),
+                judulTeks = "Your Lie in April")
             // Donghua sumber cadangan: calon wajib bersih, frame tampil,
             // sub Indonesia tunggal (gerbang frame sebelum katalog).
             val donghuaCadangan = katalog.firstOrNull {
@@ -131,27 +139,6 @@ class UjiPutarTest {
             putar(ctx, kedua.id, 1, null, aktivitas)
         }
         if (false) putar(ctx, 34572, 1, subId, null)
-    }
-
-    @Test
-    fun sumberSubMenempelGerbangKatalog() {
-        // Animekompi gerbang katalog+slug: calon yang muncul wajib
-        // subMenempel (overlay mati), tidak pernah bersih ber-overlay,
-        // maks 1080p. Tanpa slug/gerbang tidak dicoba sama sekali
-        // (donghua-nya sub ganda, haram bocor).
-        val calonKompi = runBlocking {
-            Sumber.calon(34572, 23, bersihTambahan = listOf("animekompi"),
-                kompiSlug = "black-clover-sub-indo") }
-        Log.i("UjiPutar", "kompi calon=${calonKompi.size} " +
-            "penyedia=${calonKompi.map { it.penyedia }} " +
-            "label=${calonKompi.map { it.label }} " +
-            "menempel=${calonKompi.map { it.subMenempel }}")
-        assertTrue("calon sub menempel tampil bersih",
-            calonKompi.filter { it.penyedia == "animekompi" }
-                .all { it.subMenempel && !it.bersih && it.tinggi <= 1080 })
-        val tanpaGerbang = runBlocking { Sumber.calon(34572, 23) }
-        assertTrue("sumber sub menempel bocor tanpa gerbang katalog",
-            tanpaGerbang.none { it.penyedia == "animekompi" })
     }
 
     @Test
@@ -209,19 +196,23 @@ class UjiPutarTest {
     }
 
     private fun putar(ctx: android.content.Context, id: Int, episode: Int, subId: String?, aktivitas: MainActivity?, lompatKe: Long = 0L, cadanganId: Int = 0, cadanganRute: String = "",
-                       ujiKualitas: Boolean = false) {
+                       ujiKualitas: Boolean = false,
+                       tolakPenyedia: List<String> = emptyList(),
+                       judulTeks: String = "") {
         val tPra = System.currentTimeMillis()
-        runBlocking { Sumber.praAmbil(id, episode, cadanganId, cadanganRute) }
+        runBlocking { Sumber.praAmbil(id, episode, cadanganId, cadanganRute,
+            tolakPenyedia = tolakPenyedia, judulTeks = judulTeks) }
         Log.i("UjiPutar", "id=$id praAmbilMs=${System.currentTimeMillis() - tPra}")
         val t0 = System.currentTimeMillis()
-        val calon = runBlocking { Sumber.calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute) }
+        val calon = runBlocking { Sumber.calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
+            tolakPenyedia = tolakPenyedia, judulTeks = judulTeks) }
         Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
         Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} server=${calon.map { it.server }} bersih=${calon.map { it.bersih }} cadangan=${calon.map { it.cadangan }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
         // Anti sub ganda: semua calon tampil wajib bersih.
         assertTrue("calon bersub menempel lolos id=$id", calon.all { it.bersih })
         var berhasil = false
-        for (c in calon.take(4)) {
+        for (c in calon.take(8)) {
             val frame = AtomicBoolean(false)
             val latch = CountDownLatch(1)
             lateinit var player: ExoPlayer

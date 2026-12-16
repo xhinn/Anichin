@@ -144,7 +144,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
     var batasDiangkat by remember { mutableStateOf(false) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var sudahCariUlang by remember { mutableStateOf(false) }
+    var sudahCariUlang by remember { mutableIntStateOf(0) }
     // Pilihan kualitas nyata dari varian stream terpilih; 0 = Otomatis.
     var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
     var kualitasJalan by remember { mutableIntStateOf(0) }
@@ -240,8 +240,12 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         }
         // Calon habis: cari ulang segar tanpa host yang terbukti mati,
         // jangan langsung menyerah (pola aplikasi serupa).
-        if (!sudahCariUlang) {
-            sudahCariUlang = true; memuat = true
+        // Cari ulang sampai 3 putaran, tiap putaran host mati
+        // dikecualikan: satu putaran bisa habis di calon utama yang
+        // mati semua sebelum cadangan sempat ikut (Your Lie in
+        // April ep1 gagal total 2026-12-17).
+        if (sudahCariUlang < 3) {
+            sudahCariUlang += 1; memuat = true
             scope.launch {
                 val baru = Sumber.calon(judul.id, episode,
                     kecualiHost = hostMati, paksaSegar = true,
@@ -260,7 +264,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     }
 
     fun cobaLagi() {
-        gagal = false; memuat = true; sudahCariUlang = false
+        gagal = false; memuat = true; sudahCariUlang = 0
         scope.launch {
             val baru = Sumber.calon(judul.id, episode,
                 kecualiHost = hostMati, paksaSegar = true,
@@ -295,7 +299,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         posisi = Simpanan.progresJudul(ctx, judul.id)
             ?.takeIf { it.episode == episode }?.posisi ?: 0L
         durasi = judul.durasiDetik * 1000L
-        hostMati = emptySet(); sudahCariUlang = false; bingkai = false
+        hostMati = emptySet(); sudahCariUlang = 0; bingkai = false
         kualitasPilih = 0; kualitasAda = emptyList(); kualitasJalan = 0
         subId = Katalog.subIndonesia(judul.id, episode)
         pilihanSub = if (subId != null) "id" else "en"

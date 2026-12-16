@@ -245,8 +245,20 @@ object Sumber {
             val mulaiSumber = System.currentTimeMillis()
             while (sumberSelesai < semuaTugas.size) {
                 val adaBersih = terkumpulSumber.any { it.bersih && it.selaras && !it.dub }
+                // Calon bersih dari satu penyedia saja belum cukup
+                // untuk meninggalkan sumber lain: penyedia itu bisa
+                // mati semua di jaringan HP (Your Lie in April ep1
+                // gagal total 2026-12-17, cadangan terpotong).
+                // Tenggang pendek hanya bila sudah ada calon bersih
+                // dari minimal 2 penyedia; kalau baru satu, tunggu
+                // keragaman sampai 9 dtk dari awal (paralel sejak
+                // awal, pra-ambil Detail menyembunyikan tunggu ini).
+                val penyediaBersih = terkumpulSumber
+                    .filter { it.bersih && !it.dub }
+                    .map { it.penyedia }.distinct().size
                 val batas = when {
-                    adaBersih -> bersihSejak + 1200
+                    adaBersih && penyediaBersih >= 2 -> bersihSejak + 1200
+                    adaBersih -> mulaiSumber + 9000
                     terkumpulSumber.any { it.bersih || it.subMenempel } ->
                         mulaiSumber + 12000
                     else -> mulaiSumber + 26000
@@ -260,6 +272,8 @@ object Sumber {
                     terkumpulSumber.any { it.bersih && it.selaras && !it.dub })
                     bersihSejak = System.currentTimeMillis()
                 if (terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
+                    terkumpulSumber.filter { it.bersih && !it.dub }
+                        .map { it.penyedia }.distinct().size >= 2 &&
                     System.currentTimeMillis() - bersihSejak >= 600) break
             }
             terkumpulSumber
@@ -284,8 +298,12 @@ object Sumber {
             // gagal total di HP pengguna 2026-12-16). Sesudah calon
             // pertama lolos, sisanya hanya ditunggu sampai 3,5 dtk total.
             val mulai = System.currentTimeMillis()
-            while (terkumpul.size < 4 && terkumpul.size < unik.size) {
-                val batas = if (terkumpul.isEmpty()) mulai + 12000 else mulai + 3500
+            while (terkumpul.size < 6 && terkumpul.size < unik.size) {
+                val batas = when {
+                    terkumpul.isEmpty() -> mulai + 12000
+                    terkumpul.none { !it.dub && it.selaras } -> mulai + 8000
+                    else -> mulai + 3500
+                }
                 val sisa = batas - System.currentTimeMillis()
                 if (sisa <= 0) break
                 val c = withTimeoutOrNull(sisa) { kanal.receive() } ?: break
@@ -305,15 +323,39 @@ object Sumber {
             compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                 .thenBy { it.subMenempel }
                 .thenBy { it.cadangan }.thenBy { it.cepatMs })
-        if (urut.isNotEmpty() && kecualiHost.isEmpty())
-            synchronized(cacheCalon) { cacheCalon[kunciCache] = System.currentTimeMillis() to urut }
-        if (urut.isNotEmpty()) return@withContext urut
+        // Sisa calon bersih belum tervalidasi ikut antrean ganti-jalur
+        // pemutar, beragam per penyedia: calon lolos validasi bisa
+        // tetap mati di pemutar (host segmen beda), dan tanpa sisa
+        // ini cadangan tidak pernah dicoba.
+        fun beragam(daftar: List<Calon>): List<Calon> {
+            val perPenyedia = daftar.groupBy { it.penyedia }.values.map { grup ->
+                grup.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+                    .thenBy { it.subMenempel }.thenBy { it.cadangan })
+                    .toMutableList()
+            }
+            val hasil = mutableListOf<Calon>()
+            while (perPenyedia.any { it.isNotEmpty() }) {
+                for (grup in perPenyedia) {
+                    if (grup.isNotEmpty()) hasil += grup.removeAt(0)
+                }
+            }
+            return hasil
+        }
+        if (urut.isNotEmpty()) {
+            val sisa = beragam(unik.filter { c -> urut.none { it.url == c.url } })
+            val penuh = (urut + sisa).take(12)
+            if (kecualiHost.isEmpty())
+                synchronized(cacheCalon) {
+                    cacheCalon[kunciCache] = System.currentTimeMillis() to penuh }
+            return@withContext penuh
+        }
         // Validasi gugur semua (jaringan sangat lambat/host menolak
         // pemeriksaan) bukan berarti stream mati: calon bersih tetap
         // dicoba pemutar satu per satu, gagal langsung ganti. Menyerah
-        // di sini membuat episode hidup tampil gagal total.
-        unik.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
-            .thenBy { it.subMenempel }.thenBy { it.cadangan }).take(8)
+        // di sini membuat episode hidup tampil gagal total. Urutan
+        // beragam per penyedia supaya cadangan tidak terpotong di
+        // belakang calon utama dari host yang sama-sama mati.
+        beragam(unik).take(12)
     }
 
     /** Calon sumber utama (belum divalidasi); hanya encode terbukti bersih
@@ -472,10 +514,14 @@ object Sumber {
                 cocok(a) -> a!!.optInt("id")
                 cocok(b) -> b!!.optInt("id")
                 a != null && a.optInt("id") > 0 -> a.optInt("id")
-                else -> id
+                // Tidak ketemu: 0 = pintu cepat dilewati. Menebak id
+                // katalog (MAL) sebagai id AniList mengambil judul
+                // lain/kosong dan membuang waktu di 4G.
+                else -> 0
             }
-        }.getOrDefault(id)
-        synchronized(cacheAnilist) { cacheAnilist[id] = hasil }
+        }.getOrDefault(0)
+        // Kegagalan tidak di-cache: pencarian berikutnya mencoba lagi.
+        if (hasil > 0) synchronized(cacheAnilist) { cacheAnilist[id] = hasil }
         return hasil
     }
 
@@ -502,7 +548,9 @@ object Sumber {
             klien.newCall(b.build()).execute().use { r ->
                 if (r.isSuccessful) r.body?.string() else null }
         }.getOrNull()
-        val embedUrl = "$basis/stream/ani/${idAnilist(id, judulTeks)}/$episode/sub"
+        val anilistId = idAnilist(id, judulTeks)
+        if (anilistId <= 0) return emptyList()
+        val embedUrl = "$basis/stream/ani/$anilistId/$episode/sub"
         val embed = teks(embedUrl, mapOf("Referer" to "https://anikoto.cz/"))
             ?: return emptyList()
         val dataId = Regex("""data-id="(\d+)"""").find(embed)?.groupValues?.get(1)
@@ -572,6 +620,7 @@ object Sumber {
             "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Google Chrome\";v=\"131\"",
             "sec-ch-ua-mobile" to "?1", "sec-ch-ua-platform" to "\"Android\"")
         val anilistId = idAnilist(id, judulTeks)
+        if (anilistId <= 0) return emptyList()
         val slugJson = ambilJson("$basis/api/media/anime/slugs?ids=$anilistId", hdr)
             ?: return emptyList()
         val slug = slugJson.optString(anilistId.toString())
