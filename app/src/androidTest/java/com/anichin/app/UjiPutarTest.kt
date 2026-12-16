@@ -172,20 +172,17 @@ class UjiPutarTest {
         // kickass sendiri mengalir sampai frame tampil.
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { Katalog.muat(ctx) }
-        // Frieren balapan normal (kickass menang selaras geser 0);
-        // Black Clover pintu cepat selaras siap <1 dtk dan tenggang
-        // anti-lambat meninggalkan kickass yang butuh 3 permintaan
-        // berurutan (terbukti run 49884568428), jadi calonnya
-        // dibuktikan dengan penyedia lain ditolak, bukan dengan
-        // memperlambat balapan untuk semua judul.
-        for ((id, judul, tolak) in listOf(
-                Triple(52991, "Frieren: Beyond Journey's End",
-                    listOf("icarus")),
-                Triple(34572, "Black Clover",
-                    listOf("icarus", "anikoto", "megaplay", "vidtube",
-                        "anikage", "cadangan", "animekompi")))) {
+        // Balapan latar tungguSemua (jalur lengkapi kualitas +
+        // antrean cadangan): kickass butuh 3-5 permintaan berurutan
+        // sehingga tenggang putar-pertama anti-lambat meninggalkannya
+        // (terbukti run 49884568428 + 49887524345), tetapi di balapan
+        // latar ia wajib ikut terkumpul untuk ganti-jalur/lebur.
+        for ((id, judul) in listOf(
+                52991 to "Frieren: Beyond Journey's End",
+                34572 to "Black Clover")) {
             val calon = runBlocking { Sumber.calon(id, 1,
-                tolakPenyedia = tolak, judulTeks = judul) }
+                tolakPenyedia = listOf("icarus"), judulTeks = judul,
+                tungguSemua = true) }
             Log.i("UjiPutar", "kickass id=$id penyedia=${calon.map { it.penyedia }} " +
                 "selaras=${calon.map { it.selaras }}")
             val kick = calon.firstOrNull { it.penyedia == "kickass" }
