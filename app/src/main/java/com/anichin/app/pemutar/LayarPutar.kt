@@ -258,7 +258,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // bawaan pemutar bisa memilih bahasa lain. Calon lain
             // tanpa preferensi (dub tetap audio bawaannya).
             .setPreferredAudioLanguages(
-                if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray())
+                *(if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray<String>()))
             .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)

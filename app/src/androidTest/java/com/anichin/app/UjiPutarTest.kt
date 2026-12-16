@@ -303,7 +303,7 @@ class UjiPutarTest {
                 val pemilih = DefaultTrackSelector(ctx).apply {
                     parameters = buildUponParameters()
                         .setPreferredAudioLanguages(
-                            if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray())
+                            *(if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray<String>()))
                         .setPreferredTextLanguage("id")
                         .setMaxVideoSize(854, 480)
                         .setExceedVideoConstraintsIfNecessary(true)
