@@ -106,6 +106,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 
@@ -201,7 +202,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             // CDN segmen bisa mengalihkan https<->http; validasi OkHttp
             // mengikuti alihan itu, pemutar wajib sama atau gagal total.
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10000).setReadTimeoutMs(20000)
+            .setConnectTimeoutMs(6000).setReadTimeoutMs(12000)
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
@@ -302,8 +303,15 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         durasi = judul.durasiDetik * 1000L
         hostMati = emptySet(); sudahCariUlang = 0; bingkai = false
         kualitasPilih = 0; kualitasAda = emptyList(); kualitasJalan = 0
-        subId = Katalog.subIndonesia(judul.id, episode)
-        pilihanSub = if (subId != null) "id" else "en"
+        // Sub dan calon dicari paralel: sub ditunggu dulu membuat
+        // layar stuck Memuat walau calon sudah siap (Black Clover
+        // ep1 2026-12-17). Pilihan awal Indonesia; overlay menyusul.
+        pilihanSub = "id"
+        scope.launch {
+            val s = withTimeoutOrNull(6000) {
+                Katalog.subIndonesia(judul.id, episode) }
+            if (s != null) subId = s
+        }
         // Sub Indonesia gagal sekali (4G) tidak boleh menyerah seumur
         // layar (audit donghua 2026-12-16): coba lagi di latar, video
         // tidak ditahan. Pilihan manual penonton tidak ditimpa.
@@ -318,13 +326,14 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 }
             }
         }
-        calon = Sumber.calon(judul.id, episode, cadanganId = judul.cadanganId,
+        calon = withTimeoutOrNull(24000) {
+            Sumber.calon(judul.id, episode, cadanganId = judul.cadanganId,
             cadanganRute = judul.cadanganRute,
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug)
+                    kompiSlug = judul.kompiSlug) } ?: emptyList()
         if (calon.isEmpty()) { gagal = true; memuat = false }
         else {
             val awal = Simpanan.progresJudul(ctx, judul.id)
@@ -374,7 +383,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     DisposableEffect(player) {
         val pendengar = object : Player.Listener {
             override fun onIsPlayingChanged(p: Boolean) { main = p }
-            override fun onRenderedFirstFrame() { bingkai = true }
+            override fun onRenderedFirstFrame() { bingkai = true; gagal = false; memuat = false }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 // Gabung varian master calon + trek pemutar: salah satu
                 // kosong tidak membuat pilihan kualitas hilang.
@@ -419,6 +428,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         var macetSejak = 0L
         var posisiTerakhir = -1L
         var bufferingSejak = 0L
+        var tanpaBingkai = 0L
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
@@ -436,10 +446,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             if (player.duration > 0) durasi = player.duration
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
-            // 9 detik tanpa frame: ganti host; 4G lambat butuh waktu buffer.
+            // 6 detik tanpa frame: ganti host, jangan stuck di satu jalur.
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat) {
                 macetSejak += 500
-                if (macetSejak >= 9000) { macetSejak = 0; gantiCalon(indeks + 1) }
+                if (macetSejak >= 6000) { macetSejak = 0; gantiCalon(indeks + 1) }
             } else macetSejak = 0
             // Macet di tengah (buffering 10 dtk, posisi tidak maju):
             // ganti jalur otomatis, penonton tidak menunggu host mati.
@@ -447,10 +457,20 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 player.playbackState == Player.STATE_BUFFERING &&
                 posisi == posisiTerakhir) {
                 bufferingSejak += 500
-                if (bufferingSejak >= 10000) {
+                if (bufferingSejak >= 7000) {
                     bufferingSejak = 0; gantiCalon(indeks + 1)
                 }
             } else bufferingSejak = 0
+            // Tenggat total 30 detik tanpa frame pertama: tampilkan
+            // gagal + Coba lagi, jangan stuck Memuat ber menit-menit
+            // (Black Clover ep1 2026-12-17). Pencarian latar yang
+            // akhirnya berhasil tetap memulihkan layar lewat frame.
+            if (!bingkai && !gagal) {
+                tanpaBingkai += 500
+                if (tanpaBingkai >= 30000) {
+                    tanpaBingkai = 0; gagal = true; memuat = false
+                }
+            } else tanpaBingkai = 0
             posisiTerakhir = posisi
         }
     }
@@ -732,4 +752,5 @@ private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
             modifier = Modifier.size(16.dp).padding(start = 4.dp))
     }
 }
+
 
