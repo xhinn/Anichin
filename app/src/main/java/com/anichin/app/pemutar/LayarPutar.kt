@@ -241,7 +241,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     cadanganRute = judul.cadanganRute,
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
-                    cadanganEpisode = judul.cadanganEpisode)
+                    cadanganEpisode = judul.cadanganEpisode,
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
                 memuat = false
                 if (baru.isEmpty()) gagal = true
                 else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
@@ -258,7 +259,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     cadanganRute = judul.cadanganRute,
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
-                    cadanganEpisode = judul.cadanganEpisode)
+                    cadanganEpisode = judul.cadanganEpisode,
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
             // Semua host sudah dikecualikan tapi tetap kosong: coba sekali
             // lagi tanpa pengecualian, host bisa pulih.
             val akhir = if (baru.isEmpty() && hostMati.isNotEmpty()) {
@@ -267,7 +269,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     cadanganId = judul.cadanganId, cadanganRute = judul.cadanganRute,
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
-                    cadanganEpisode = judul.cadanganEpisode)
+                    cadanganEpisode = judul.cadanganEpisode,
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
             } else baru
             memuat = false
             if (akhir.isEmpty()) gagal = true
@@ -303,7 +306,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             cadanganRute = judul.cadanganRute,
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
-            cadanganEpisode = judul.cadanganEpisode)
+            cadanganEpisode = judul.cadanganEpisode,
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
         if (calon.isEmpty()) { gagal = true; memuat = false }
         else {
             val awal = Simpanan.progresJudul(ctx, judul.id)
@@ -646,4 +650,3 @@ private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
             modifier = Modifier.size(16.dp).padding(start = 4.dp))
     }
 }
-
