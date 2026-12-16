@@ -81,8 +81,11 @@ object Katalog {
             val url = "$PAGES/sub/$id/$episode.vtt"
             runCatching {
                 val r = http.newCall(Request.Builder().url(url).build()).execute()
-                if (r.isSuccessful) {
-                    val isi = r.body?.string() ?: ""
+                val isi = if (r.isSuccessful) r.body?.string() ?: "" else ""
+                // Isi kosong/gagal TIDAK di-cache: cache kosong membuat
+                // overlay sub kosong seumur proses (audit donghua
+                // 2026-12-16). Gagal sekali harus bisa dicoba lagi.
+                if (isi.contains("-->")) {
                     synchronized(cacheSub) { cacheSub["$id/$episode"] = url to isi }
                     url
                 } else null
@@ -93,4 +96,6 @@ object Katalog {
     /** Isi VTT Indonesia yang sudah diunduh (dari pra-ambil), bila ada. */
     fun isiSubIndonesia(id: Int, episode: Int): String? =
         synchronized(cacheSub) { cacheSub["$id/$episode"]?.second }
+            ?.takeIf { it.contains("-->") }
 }
+
