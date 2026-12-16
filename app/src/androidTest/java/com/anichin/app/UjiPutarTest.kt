@@ -238,7 +238,11 @@ class UjiPutarTest {
                     subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
                         .setMimeType(MimeTypes.TEXT_VTT).setLanguage("en").build()
                 }
+                val mp4 = c.subMenempel || c.url.contains(".mp4") ||
+                    c.url.contains("pixeldrain.com/api/file/") ||
+                    c.url.contains("googlevideo.com/videoplayback")
                 val item = MediaItem.Builder().setUri(c.url)
+                    .apply { if (!mp4) setMimeType(MimeTypes.APPLICATION_M3U8) }
                     .setSubtitleConfigurations(subs).build()
                 val pabrik = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0")
                     .setDefaultRequestProperties(
