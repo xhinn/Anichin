@@ -52,26 +52,27 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
                 val aktif = i == dipilih
                 Text(if (i == 0) "Hari ini" else hari.format(Date(batas[i] * 1000)),
                     Modifier.clip(RoundedCornerShape(50))
-                        .background(if (aktif) Vermillion else Putih)
+                        .background(if (aktif) Vermillion else Kartu)
                         .clickable { dipilih = i }.padding(16.dp, 9.dp),
                     color = if (aktif) Putih else Tinta)
             }
         }
         val isi = semua?.filter { it.waktu >= batas[dipilih] && it.waktu < batas[dipilih + 1] }
         val pesan = when {
-            memuat -> "Memuat jadwal…"
+            memuat -> null
             isi == null -> "Jadwal gagal dimuat. Ketuk untuk coba lagi."
             isi.isEmpty() -> "Tidak ada judul katalog yang tayang di hari ini."
             else -> null
         }
-        if (pesan != null) Text(pesan,
+        if (memuat) KerangkaJadwal()
+        else if (pesan != null) Text(pesan,
             Modifier.fillMaxWidth().clickable(enabled = !memuat) { ulang++ }.padding(32.dp),
             color = TintaLembut)
         else LazyColumn(contentPadding = PaddingValues(20.dp, 16.dp, 20.dp, ruangBawah()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(isi.orEmpty()) { t ->
                 val j = daftar.firstOrNull { it.id == t.id } ?: return@items
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Putih)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Kartu)
                     .clickable { onDetail(j) }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(j.poster, j.judul, Modifier.size(52.dp, 74.dp)

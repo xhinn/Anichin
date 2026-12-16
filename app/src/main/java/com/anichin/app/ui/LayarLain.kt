@@ -100,7 +100,7 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
             singleLine = true, shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Vermillion, unfocusedBorderColor = Garis,
-                focusedContainerColor = Putih, unfocusedContainerColor = Putih))
+                focusedContainerColor = Kartu, unfocusedContainerColor = Kartu))
         Spacer(Modifier.height(12.dp))
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
@@ -108,7 +108,7 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
             items(genreSemua) { g ->
                 val aktif = g == genre
                 Box(Modifier.clip(RoundedCornerShape(50))
-                    .background(if (aktif) Vermillion else Putih)
+                    .background(if (aktif) Vermillion else Kartu)
                     .clickable { genre = g }.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(if (g == "Semua") g else labelGenre(g), fontSize = 13.sp,
                         color = if (aktif) Putih else Tinta,
@@ -141,7 +141,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, onDetail: (Judul) -> Unit,
             listOf("Menonton", "Daftar Tunggu").forEachIndexed { i, t ->
                 val aktif = i == tab
                 Box(Modifier.clip(RoundedCornerShape(50))
-                    .background(if (aktif) Vermillion else Putih)
+                    .background(if (aktif) Vermillion else Kartu)
                     .clickable { tab = i }.padding(horizontal = 16.dp, vertical = 9.dp)) {
                     Text(t, fontSize = 13.sp, color = if (aktif) Putih else Tinta,
                         fontWeight = if (aktif) FontWeight.Bold else FontWeight.Normal)
@@ -155,7 +155,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(progres, key = { it.id }) { p ->
                     val j = daftar.firstOrNull { it.id == p.id }
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Putih)
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Kartu)
                         .clickable { if (j != null) onPutar(j, p.episode) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(p.poster, p.judul,
@@ -218,7 +218,7 @@ fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         item { Kepala("Akun") }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(20.dp)).background(Putih).padding(18.dp),
+                .clip(RoundedCornerShape(20.dp)).background(Kartu).padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 LogoAnichin(56)
                 Spacer(Modifier.size(16.dp))
@@ -232,7 +232,20 @@ fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         }
         item {
             Column(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(20.dp))
-                .background(Putih).padding(vertical = 6.dp)) {
+                .background(Kartu).padding(vertical = 6.dp)) {
+                Text("Tampilan", Modifier.padding(16.dp, 10.dp), fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Sistem", "Terang", "Gelap").forEachIndexed { i, nama ->
+                        val aktif = Mode.pilihan == i
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(50))
+                            .background(if (aktif) Vermillion else KremGelap)
+                            .clickable { Mode.pilihan = i; Simpanan.ubahModeTampilan(ctx, i) }
+                            .padding(vertical = 10.dp), Alignment.Center) {
+                            Text(nama, fontSize = 13.sp, color = if (aktif) Putih else Tinta)
+                        }
+                    }
+                }
                 BarisSaklar(Icons.Filled.Notifications, "Notifikasi episode baru", notif) {
                     if (it && Build.VERSION.SDK_INT >= 33) izin.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else aturNotif(it)
@@ -248,7 +261,7 @@ fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         }
         item {
             Column(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(20.dp))
-                .background(Putih).padding(vertical = 6.dp)) {
+                .background(Kartu).padding(vertical = 6.dp)) {
                 BarisMenu(Icons.Filled.Bookmark, "Daftar Saya", "$favorit judul")
                 BarisMenu(Icons.Filled.History, "Riwayat Tontonan", "$ditonton judul")
                 BarisMenu(Icons.Filled.Info, "Tentang Anichin", "Versi 1.0.0")

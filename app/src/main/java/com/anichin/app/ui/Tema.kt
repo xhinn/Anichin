@@ -2,6 +2,12 @@ package com.anichin.app.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -11,22 +17,25 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Desain4 editorial krem/merah: latar krem gading, tinta hitam hangat, aksen vermillion.
-val Krem = Color(0xFFF7F2E9)
-val KremGelap = Color(0xFFEEE5D3)
-val Tinta = Color(0xFF1A1611)
-val TintaLembut = Color(0xFF6B6257)
-val Vermillion = Color(0xFFD93A22)
-val Garis = Color(0xFFE3D9C6)
-val Putih = Color(0xFFFFFFFF)
+// Warna mengikuti mode. Dibaca lewat getter agar layar ikut berubah saat mode diganti.
+object Mode {
+    const val SISTEM = 0
+    const val TERANG = 1
+    const val GELAP = 2
+    var pilihan by mutableIntStateOf(SISTEM)
+    var gelap by mutableStateOf(false)
+}
 
-private val skema = lightColorScheme(
-    primary = Vermillion, onPrimary = Putih,
-    background = Krem, onBackground = Tinta,
-    surface = Putih, onSurface = Tinta,
-    surfaceVariant = KremGelap, onSurfaceVariant = TintaLembut,
-    outline = Garis,
-)
+private fun w(terang: Long, gelap: Long) = Color(if (Mode.gelap) gelap else terang)
+
+val Krem: Color get() = w(0xFFFAF8F5, 0xFF0F0E0D)       // latar
+val KremGelap: Color get() = w(0xFFEDE9E3, 0xFF2A2724)  // isian lembut
+val Kartu: Color get() = w(0xFFFFFFFF, 0xFF1C1A18)
+val Tinta: Color get() = w(0xFF1A1715, 0xFFF3EFEA)
+val TintaLembut: Color get() = w(0xFF6F6861, 0xFFA8A099)
+val Vermillion: Color get() = w(0xFFD93A22, 0xFFE64B32)
+val Garis: Color get() = w(0xFFE8E3DC, 0xFF35312D)
+val Putih = Color(0xFFFFFFFF) // selalu putih: di atas merah, poster, dan video
 
 private val tipografi = Typography(
     displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp),
@@ -40,5 +49,21 @@ private val tipografi = Typography(
 
 @Composable
 fun TemaAnichin(isi: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = skema, typography = tipografi, content = isi)
+    val gelap = when (Mode.pilihan) {
+        Mode.TERANG -> false
+        Mode.GELAP -> true
+        else -> isSystemInDarkTheme()
+    }
+    if (Mode.gelap != gelap) Mode.gelap = gelap
+    val dasar = if (gelap) darkColorScheme() else lightColorScheme()
+    val skema = dasar.copy(
+        primary = Vermillion, onPrimary = Putih,
+        background = Krem, onBackground = Tinta,
+        surface = Kartu, onSurface = Tinta,
+        surfaceVariant = KremGelap, onSurfaceVariant = TintaLembut,
+        outline = Garis,
+    )
+    MaterialTheme(colorScheme = skema, typography = tipografi) {
+        Surface(color = Krem, contentColor = Tinta, content = isi)
+    }
 }

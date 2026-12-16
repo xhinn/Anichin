@@ -38,6 +38,11 @@ object Simpanan {
 
     fun progresJudul(ctx: Context, id: Int): Progres? = progres(ctx).firstOrNull { it.id == id }
 
+    fun modeTampilan(ctx: Context): Int = prefs(ctx).getInt("tampilan", 0)
+
+    fun ubahModeTampilan(ctx: Context, nilai: Int) =
+        prefs(ctx).edit().putInt("tampilan", nilai).apply()
+
     fun pengaturan(ctx: Context, kunci: String, bawaan: Boolean = true): Boolean =
         prefs(ctx).getBoolean(kunci, bawaan)
 

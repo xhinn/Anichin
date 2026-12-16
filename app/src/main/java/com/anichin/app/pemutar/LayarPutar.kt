@@ -95,6 +95,7 @@ import com.anichin.app.data.Katalog
 import com.anichin.app.data.Progres
 import com.anichin.app.data.Simpanan
 import com.anichin.app.data.Sumber
+import com.anichin.app.ui.Kartu
 import com.anichin.app.ui.Krem
 import com.anichin.app.ui.Putih
 import com.anichin.app.ui.Tinta
@@ -459,6 +460,26 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     // jatuh di bawah lipatan terpotong sehingga penonton melihat
     // tidak ada pilihan kualitas (laporan pengguna 2026-12-16).
     Box(Modifier.fillMaxSize()) {
+    // Cincin ditunda 0,5 detik agar tidak berkedip; peringatan lambat setelah 8 detik.
+    var tersendat by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val pendengar = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                tersendat = state == Player.STATE_BUFFERING
+            }
+        }
+        player.addListener(pendengar)
+        onDispose { player.removeListener(pendengar) }
+    }
+    val sibuk = !gagal && (memuat || tersendat || (!bingkai && calon.isNotEmpty()))
+    var cincin by remember { mutableStateOf(false) }
+    var lambat by remember { mutableStateOf(false) }
+    var percobaan by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sibuk, percobaan) {
+        cincin = false; lambat = false
+        if (sibuk) { delay(500); cincin = true; delay(7500); lambat = true }
+    }
+
     Column(Modifier.fillMaxSize().background(if (layarPenuh) Color.Black else Krem)) {
         Box(Modifier.fillMaxWidth()
             .then(if (layarPenuh) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f))
@@ -476,12 +497,20 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 }
             }, Modifier.fillMaxSize())
-            if (memuat || (!bingkai && !gagal && calon.isNotEmpty()))
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Putih)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Memuat video…", color = Putih, fontSize = 13.sp)
-                }
+            if (cincin)
+                CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp),
+                    color = Putih, strokeWidth = 2.dp)
+            if (lambat && sibuk) Row(Modifier.align(Alignment.BottomCenter)
+                .padding(start = 12.dp, end = 12.dp, bottom = 44.dp)
+                .clip(RoundedCornerShape(999.dp)).background(Color(0xE62B272B))
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Sambungan lambat", color = Putih, fontSize = 13.sp)
+                Spacer(Modifier.size(14.dp))
+                Text("Coba lagi", Modifier.clip(RoundedCornerShape(999.dp)).background(Putih)
+                    .clickable { percobaan++; cobaLagi() }.padding(14.dp, 6.dp),
+                    color = Color(0xFF1A1715), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
             // Padding samping lebar: teks galat tidak menimpa ikon atas
             // (laporan pengguna 2026-12-16, teks tertutup ikon pengaturan).
             if (gagal) Column(Modifier.align(Alignment.Center)
@@ -495,7 +524,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 Spacer(Modifier.height(12.dp))
                 Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Putih)
                     .clickable { cobaLagi() }.padding(horizontal = 22.dp, vertical = 10.dp)) {
-                    Text("Coba lagi", color = Tinta, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Coba lagi", color = Color(0xFF1A1715), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
             // Kontrol
@@ -512,7 +541,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 }
             }
-            if (!gagal && bingkai) Row(Modifier.align(Alignment.Center),
+            if (!gagal && bingkai && !sibuk) Row(Modifier.align(Alignment.Center),
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Lingkaran(Icons.Filled.Replay10, 48) { player.seekTo((posisi - 10000).coerceAtLeast(0)) }
@@ -575,7 +604,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(eps) { ep ->
                     Box(Modifier.height(52.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (ep == episode) Vermillion else Putih)
+                        .background(if (ep == episode) Vermillion else Kartu)
                         .clickable { if (ep != episode) onEpisode(ep) }, Alignment.Center) {
                         Text(ep.toString(), fontWeight = FontWeight.Bold,
                             color = if (ep == episode) Putih else Tinta)

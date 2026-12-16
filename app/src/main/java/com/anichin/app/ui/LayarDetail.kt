@@ -94,7 +94,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(0.dp)) {
                         items(judul.genre.take(6)) { g ->
-                            Box(Modifier.clip(RoundedCornerShape(50)).background(Putih)
+                            Box(Modifier.clip(RoundedCornerShape(50)).background(Kartu)
                                 .border(1.dp, Garis, RoundedCornerShape(50))
                                 .padding(horizontal = 14.dp, vertical = 7.dp)) {
                                 Text(labelGenre(g), fontSize = 12.sp,
@@ -112,7 +112,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                             ambientColor = Vermillion, spotColor = Vermillion)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Brush.horizontalGradient(
-                            listOf(Color(0xFFE8472C), Vermillion)))
+                            listOf(Color(0xFFE8472C), Color(0xFFD93A22))))
                         .clickable { onPutar(epAktif) },
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically) {
@@ -123,7 +123,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                             color = Putih, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (favorit) Vermillion.copy(alpha = 0.12f) else Putih)
+                        .background(if (favorit) Vermillion.copy(alpha = 0.12f) else Kartu)
                         .border(1.dp, if (favorit) Vermillion else Garis, RoundedCornerShape(16.dp))
                         .clickable { favorit = Simpanan.ubahFavorit(ctx, judul.id) },
                         Alignment.Center) {
@@ -148,7 +148,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
         }
         // Tombol kembali melayang, tetap terlihat saat isi digulir.
         Box(Modifier.statusBarsPadding().padding(16.dp).size(42.dp)
-            .clip(CircleShape).background(Color(0xCCFFFFFF))
+            .clip(CircleShape).background(Kartu.copy(alpha = 0.8f))
             .clickable { onKembali() }, Alignment.Center) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali", tint = Tinta)
         }
@@ -173,7 +173,7 @@ private fun HeroDetail(judul: Judul) {
             val bentuk = RoundedCornerShape(16.dp)
             Box(Modifier.width(112.dp).aspectRatio(2f / 3f)
                 .shadow(14.dp, bentuk).clip(bentuk).background(KremGelap)
-                .border(2.dp, Putih, bentuk)) {
+                .border(2.dp, Kartu, bentuk)) {
                 AsyncImage(judul.poster.ifBlank { judul.banner }, judul.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             }
@@ -221,7 +221,7 @@ private fun BarisStatistik(judul: Judul) {
         judul.episode.takeIf { it > 0 }?.let { Triple(it.toString(), "Episode", false) },
     )
     if (stat.isEmpty()) return
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Putih)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Kartu)
         .border(1.dp, Garis, RoundedCornerShape(18.dp)).padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         stat.forEachIndexed { i, (nilai, label, bintang) ->
@@ -286,12 +286,12 @@ private fun DaftarEpisode(eps: List<Int>, aktif: Int, adaProgres: Boolean, onPut
             items(rentang.indices.toList()) { i ->
                 val on = i == pilih
                 Box(Modifier.clip(RoundedCornerShape(50))
-                    .background(if (on) Tinta else Putih)
+                    .background(if (on) Tinta else Kartu)
                     .border(1.dp, if (on) Tinta else Garis, RoundedCornerShape(50))
                     .clickable { pilih = i }
                     .padding(horizontal = 14.dp, vertical = 7.dp)) {
                     Text("${rentang[i].first()}–${rentang[i].last()}", fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold, color = if (on) Putih else Tinta)
+                        fontWeight = FontWeight.SemiBold, color = if (on) Krem else Tinta)
                 }
             }
         }
@@ -308,7 +308,7 @@ private fun DaftarEpisode(eps: List<Int>, aktif: Int, adaProgres: Boolean, onPut
                         .background(when {
                             sedang -> Vermillion
                             sudah -> KremGelap
-                            else -> Putih
+                            else -> Kartu
                         })
                         .border(1.dp, if (sedang) Vermillion else Garis, bentuk)
                         .clickable { onPutar(ep) }, Alignment.Center) {

@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -125,9 +124,7 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
                 .padding(top = pad.calculateTopPadding())
                 .consumeWindowInsets(pad)) {
                 when {
-                    daftar == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                        CircularProgressIndicator(color = Vermillion)
-                    }
+                    daftar == null -> KerangkaBeranda()
                     daftar.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
                         Text("Katalog belum bisa dimuat. Periksa sambungan lalu buka lagi.",
                             style = MaterialTheme.typography.bodyMedium)
@@ -153,7 +150,7 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth()
             .shadow(14.dp, RoundedCornerShape(32.dp), clip = false,
                 ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-            .background(Putih, RoundedCornerShape(32.dp))
+            .background(Kartu, RoundedCornerShape(32.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
@@ -213,7 +210,7 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                         fontSize = 22.sp)
                     Text(sapaan, style = MaterialTheme.typography.bodySmall, color = TintaLembut)
                 }
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Putih)
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Kartu)
                     .clickable { onJelajah() }, Alignment.Center) {
                     Icon(Icons.Filled.Search, "Cari", tint = Tinta)
                 }
