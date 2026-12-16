@@ -43,8 +43,15 @@ object Kualitas {
         if (tinggi in 1..1080) {
             for (grup in player.currentTracks.groups) {
                 if (grup.type != C.TRACK_TYPE_VIDEO) continue
-                val indeks = (0 until grup.length)
-                    .filter { grup.getTrackFormat(it).height == tinggi }
+                // Tinggi playlist bisa beda tipis dari format trek
+                // (mis. 816 vs 720 crop): pilih trek terdekat <=16px,
+                // jangan diam-diam tidak mengganti apa pun.
+                val semua = (0 until grup.length)
+                    .map { it to grup.getTrackFormat(it).height }
+                    .filter { it.second in 1..1080 }
+                val terdekat = semua.minByOrNull { kotlin.math.abs(it.second - tinggi) }
+                    ?.takeIf { kotlin.math.abs(it.second - tinggi) <= 16 }?.second
+                val indeks = semua.filter { it.second == terdekat }.map { it.first }
                 if (indeks.isNotEmpty()) {
                     b.addOverride(TrackSelectionOverride(grup.mediaTrackGroup, indeks))
                     break
@@ -69,3 +76,4 @@ object Kualitas {
     }
 
 }
+
