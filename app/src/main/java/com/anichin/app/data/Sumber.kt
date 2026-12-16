@@ -444,8 +444,12 @@ object Sumber {
         fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null }
         val master = teks(c.url)?.takeIf { it.contains("#EXTM3U") && !it.contains("copy-notice") } ?: return null
-        val tinggi = Regex("RESOLUTION=\\d+x(\\d+)").findAll(master)
-            .map { it.groupValues[1].toInt() }.maxOrNull() ?: 0
+        // Semua varian nyata master (maks 1080p) untuk panel kualitas;
+        // varian di atas 1080p tidak ditampilkan dan tidak dipilih.
+        val kualitas = Regex("RESOLUTION=\\d+x(\\d+)").findAll(master)
+            .map { it.groupValues[1].toInt() }.filter { it in 1..1080 }
+            .distinct().sortedDescending().toList()
+        val tinggi = kualitas.maxOrNull() ?: 0
         // Pilih varian <=720p supaya frame pertama cepat; tanpa varian = daftar segmen.
         var daftar = master; var basisDaftar = c.url
         val barisMaster = master.lines().map { it.trim() }
@@ -467,7 +471,7 @@ object Sumber {
         val ok = klien.newCall(permintaan(c, gabung(basisDaftar, segmen), range = true))
             .execute().use { r -> r.isSuccessful && (r.body?.bytes()?.size ?: 0) > 0 }
         if (!ok) return null
-        c.copy(tinggi = tinggi,
+        c.copy(tinggi = tinggi, kualitas = kualitas,
             label = if (tinggi > 0) "${tinggi}p" else c.label,
             cepatMs = System.currentTimeMillis() - t0)
     }.getOrNull()
@@ -536,3 +540,4 @@ object Sumber {
         }
     }
 }
+
