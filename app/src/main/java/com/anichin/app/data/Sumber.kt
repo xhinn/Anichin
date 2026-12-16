@@ -50,6 +50,15 @@ import javax.crypto.spec.PSource
  * Nama sumber dan host tidak pernah tampil ke penonton.
  */
 object Sumber {
+    // Dua pintu cepat gudang sama: vidtube terukur lebih cepat
+    // (median hangat 174 ms) daripada megaplay (245 ms).
+    private val PINTU_CEPAT = setOf("vidtube", "megaplay")
+    private fun urutanPintu(penyedia: String): Int = when (penyedia) {
+        "vidtube" -> 0
+        "megaplay" -> 1
+        else -> 2
+    }
+
     private const val UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
     @Volatile private var csrf: String? = null
@@ -208,7 +217,19 @@ object Sumber {
             // melewati API utama yang bisa lambat/gagal (2026-12-16).
             val megaplay = lingkupSumber.async {
                 withTimeoutOrNull(8000) {
-                    mentahMegaPlay(id, episode, judulTeks, donghua, kecualiHost,
+                    mentahPintuCepat(Katalog.basisMegaplay, "megaplay",
+                        id, episode, judulTeks, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
+            // Pintu cepat kedua (vidtube) paralel juga: pola embed
+            // sama persis megaplay, median hangat terukur 174 ms
+            // vs 245 ms (2026-12-17). Gudang sama, host beda:
+            // cadangan bila pintu megaplay lambat/mati.
+            val vidtube = lingkupSumber.async {
+                withTimeoutOrNull(8000) {
+                    mentahPintuCepat(Katalog.basisVidtube, "vidtube",
+                        id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
@@ -234,7 +255,7 @@ object Sumber {
             // sampai batas masing-masing (gagal jujur, bukan menyerah
             // dini). Berlaku semua judul/episode, bukan satu judul.
             val kanalSumber = Channel<List<Calon>>(Channel.UNLIMITED)
-            val semuaTugas = listOf(utama, cadangan, megaplay, anikage, kompi)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kompi)
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
                     kanalSumber.trySend(runCatching { tugas.await() }
@@ -268,7 +289,7 @@ object Sumber {
                 // jaringan HP + antrean sisa + cari ulang menjaga
                 // ganti jalur bila calon pertama mati.
                 val pintuSiap = terkumpulSumber.any {
-                    it.penyedia == "megaplay" && it.bersih && it.selaras && !it.dub }
+                    it.penyedia in PINTU_CEPAT && it.bersih && it.selaras && !it.dub }
                 val batas = when {
                     pintuSiap -> bersihSejak + 800
                     adaBersih && penyediaBersih >= 2 -> bersihSejak + 600
@@ -313,7 +334,7 @@ object Sumber {
             val urutValidasi = unik.sortedWith(
                 compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                     .thenBy { it.subMenempel }
-                    .thenBy { it.penyedia != "megaplay" }
+                    .thenBy { urutanPintu(it.penyedia) }
                     .thenBy { it.cadangan })
             val tugas = urutValidasi.map { c -> lingkupValidasi.async {
                 izinValidasi.withPermit {
@@ -355,7 +376,7 @@ object Sumber {
         val urut = lolos.sortedWith(
             compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                 .thenBy { it.subMenempel }
-                .thenBy { it.penyedia != "megaplay" }
+                .thenBy { urutanPintu(it.penyedia) }
                 .thenBy { it.cadangan }.thenBy { it.cepatMs })
         // Sisa calon bersih belum tervalidasi ikut antrean ganti-jalur
         // pemutar, beragam per penyedia: calon lolos validasi bisa
@@ -365,7 +386,7 @@ object Sumber {
             val perPenyedia = daftar.groupBy { it.penyedia }.values.map { grup ->
                 grup.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                     .thenBy { it.subMenempel }
-                    .thenBy { it.penyedia != "megaplay" }
+                    .thenBy { urutanPintu(it.penyedia) }
                     .thenBy { it.cadangan })
                     .toMutableList()
             }
@@ -625,7 +646,7 @@ object Sumber {
     }
 
     /**
-     * Calon pintu cepat ketiga (megaplay): HLS + VTT Inggris terpisah,
+     * Calon pintu cepat (megaplay + vidtube): HLS + VTT Inggris terpisah,
      * frame detik dialog bersih dan selarasan audio-sub katalog lolos
      * 3/3 judul uji 2026-12-16 (offset median 0,00 dtk, timeline sama
      * keluarga anikoto asal sub). Donghua hanya bersih bila katalog
@@ -634,12 +655,16 @@ object Sumber {
      * Kunci/IV dekripsi dari JS pemutar publiknya, bukan kunci akun;
      * kegagalan apa pun jatuh ke calon lain, bukan layar error.
      */
-    private fun mentahMegaPlay(id: Int, episode: Int, judulTeks: String,
-                               donghua: Boolean, kecualiHost: Set<String>,
-                               bersihTambahan: List<String>,
-                               tolakPenyedia: List<String>): List<Calon> {
-        if ("megaplay" in tolakPenyedia) return emptyList()
-        val basis = Katalog.basisMegaplay
+    private fun mentahPintuCepat(basis: String, penyedia: String,
+                                 id: Int, episode: Int, judulTeks: String,
+                                 donghua: Boolean, kecualiHost: Set<String>,
+                                 bersihTambahan: List<String>,
+                                 tolakPenyedia: List<String>): List<Calon> {
+        // Encode/timeline kedua pintu identik (master path sama,
+        // terbukti 2026-12-17): penolakan katalog untuk satu pintu
+        // (timeline geser/sub menempel) berlaku untuk keduanya.
+        if (penyedia in tolakPenyedia || "megaplay" in tolakPenyedia)
+            return emptyList()
         val klien = Katalog.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
         fun teks(url: String, headers: Map<String, String>): String? = runCatching {
             val b = Request.Builder().url(url).header("User-Agent", UA)
@@ -689,11 +714,12 @@ object Sumber {
             subs += SubBerkas(lang, berkas)
         }
         val bersih = subs.any { it.lang == "en" } &&
-            (!donghua || "megaplay" in bersihTambahan)
+            (!donghua || penyedia in bersihTambahan ||
+                "megaplay" in bersihTambahan)
         val geser = if (bersih) buktikanSelaras(id, episode, subs) else null
         return listOf(Calon(url, "$basis/", "Sub", subs = subs, dub = false,
             headers = mapOf("Referer" to "$basis/"),
-            penyedia = "megaplay", server = "ani", bersih = bersih,
+            penyedia = penyedia, server = "ani", bersih = bersih,
             geserSubMs = geser ?: 0L,
             cadangan = true, selaras = geser != null))
     }

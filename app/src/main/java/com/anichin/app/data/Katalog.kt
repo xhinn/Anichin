@@ -17,6 +17,10 @@ object Katalog {
     // Pintu cepat ketiga (lolos frame+selaras 3/3, 2026-12-16): alamat
     // bisa diganti lewat aturan Pages bila domain pintunya pindah.
     @Volatile var basisMegaplay = "https://megaplay.buzz"
+    // Pintu cepat kedua (vidtube, lolos frame 3 titik 6/6 dan
+    // median hangat 174 ms vs megaplay 245 ms, 2026-12-17):
+    // gudang/encode sama megaplay, host CDN beda.
+    @Volatile var basisVidtube = "https://vidtube.site"
     // Sumber keempat (lolos pilot frame donghua+anime, 2026-12-16).
     @Volatile var basisAnikage = "https://anikage.cc"
     @Volatile var basisAnikageProxy = "https://og.bakayaro.live"
@@ -41,6 +45,7 @@ object Katalog {
                 o.optString("sumber").takeIf { it.startsWith("https://") }?.let { basisSumber = it }
                 o.optString("cadangan").takeIf { it.startsWith("https://") }?.let { basisCadangan = it }
                 o.optString("megaplay").takeIf { it.startsWith("https://") }?.let { basisMegaplay = it }
+                o.optString("vidtube").takeIf { it.startsWith("https://") }?.let { basisVidtube = it }
                 o.optString("anikage").takeIf { it.startsWith("https://") }?.let { basisAnikage = it }
                 o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
                 o.optString("animekompi").takeIf { it.startsWith("https://") }?.let { basisKompi = it }
