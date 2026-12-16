@@ -159,9 +159,13 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         }
     }
     val player = remember {
+        Sumber.siapkanCache(ctx)
         ExoPlayer.Builder(ctx).setTrackSelector(pemilih)
+            // Buffer siap 20-60 dtk, mulai sesudah 0,8 dtk buffer,
+            // lanjut sesudah macet cukup 1,5 dtk: mulai cepat tapi
+            // tidak gampang tersendat di 4G naik-turun.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build())
+                .setBufferDurationsMs(20_000, 60_000, 800, 1_500).build())
             .build()
     }
 
@@ -215,7 +219,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 if (kualitasPilih > 0) 1080 else 720)
             .build()
         batasDiangkat = false
-        player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), posisiAwal)
+        player.setMediaSource(DefaultMediaSourceFactory(Sumber.pabrikCache(pabrik)).createMediaSource(item), posisiAwal)
         player.prepare(); player.playWhenReady = true
         bingkai = false
     }
@@ -393,8 +397,23 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         }
     }
 
+    // Frame pertama tampil: pra-ambil episode berikut di latar,
+    // jadi tombol Berikutnya tidak menunggu pencarian calon lagi.
+    LaunchedEffect(bingkai, episode) {
+        if (bingkai && episode < judul.jumlahEpisode) {
+            Sumber.praAmbil(judul.id, episode + 1, judul.cadanganId, judul.cadanganRute,
+                bersihTambahan = judul.bersihTambahan,
+                tolakPenyedia = judul.tolakPenyedia,
+                cadanganEpisode = judul.cadanganEpisode,
+                judulTeks = judul.judul, donghua = "donghua" in judul.baris,
+                kompiSlug = judul.kompiSlug, ctx = ctx)
+        }
+    }
+
     LaunchedEffect(Unit) {
         var macetSejak = 0L
+        var posisiTerakhir = -1L
+        var bufferingSejak = 0L
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
@@ -417,6 +436,17 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 macetSejak += 500
                 if (macetSejak >= 9000) { macetSejak = 0; gantiCalon(indeks + 1) }
             } else macetSejak = 0
+            // Macet di tengah (buffering 10 dtk, posisi tidak maju):
+            // ganti jalur otomatis, penonton tidak menunggu host mati.
+            if (bingkai && !gagal && !memuat && player.playWhenReady &&
+                player.playbackState == Player.STATE_BUFFERING &&
+                posisi == posisiTerakhir) {
+                bufferingSejak += 500
+                if (bufferingSejak >= 10000) {
+                    bufferingSejak = 0; gantiCalon(indeks + 1)
+                }
+            } else bufferingSejak = 0
+            posisiTerakhir = posisi
         }
     }
 
@@ -669,3 +699,4 @@ private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
             modifier = Modifier.size(16.dp).padding(start = 4.dp))
     }
 }
+

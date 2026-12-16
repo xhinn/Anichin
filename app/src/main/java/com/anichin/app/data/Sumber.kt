@@ -1,11 +1,25 @@
 package com.anichin.app.data
 
+import android.content.Context
+import android.net.Uri
 import android.util.Base64
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -41,6 +55,31 @@ object Sumber {
     @Volatile private var terbungkus: String? = null
     // Cache calon 5 menit: pra-ambil di Detail membuat ketuk Putar langsung jalan.
     private val cacheCalon = mutableMapOf<String, Pair<Long, List<Calon>>>()
+
+    // Cache segmen di HP (256 MB): segmen yang sudah diunduh pra-ambil
+    // Detail / pemutaran sebelumnya tidak diunduh ulang, jadi ketuk
+    // Putar dan ganti jalur mulai dari segmen lokal, bukan jaringan.
+    @Volatile private var cacheSegmen: SimpleCache? = null
+
+    @OptIn(UnstableApi::class)
+    fun siapkanCache(ctx: Context) {
+        if (cacheSegmen != null) return
+        synchronized(this) {
+            if (cacheSegmen == null) runCatching {
+                cacheSegmen = SimpleCache(File(ctx.cacheDir, "segmen"),
+                    LeastRecentlyUsedCacheEvictor(256L * 1024 * 1024),
+                    StandaloneDatabaseProvider(ctx))
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun pabrikCache(upstream: DataSource.Factory): DataSource.Factory =
+        cacheSegmen?.let {
+            CacheDataSource.Factory().setCache(it)
+                .setUpstreamDataSourceFactory(upstream)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } ?: upstream
 
     private fun ambilTeks(url: String): String {
         val r = Katalog.http.newCall(Request.Builder().url(url)
@@ -141,8 +180,14 @@ object Sumber {
         }
         // Semua sumber dicari paralel: utama + cadangan. Yang lambat/mati
         // ditinggal sesudah batas, tidak menahan calon yang sudah siap.
-        val mentah = coroutineScope {
-            val utama = async(Dispatchers.IO) {
+        // Lingkup lepas: membatalkan tugas tidak menghentikan permintaan
+        // jaringan yang sedang jalan, dan coroutineScope akan tetap
+        // menunggu yang paling lambat. Tugas sumber jalan di lingkup
+        // sendiri supaya yang lambat benar-benar bisa ditinggal;
+        // permintaan sisanya selesai sendiri di latar (timeout HTTP).
+        val lingkupSumber = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val mentah = try {
+            val utama = lingkupSumber.async {
                 // Judul belum ter-cache di sumber bisa 20 dtk (Your Name
                 // 2026-12-16: jawaban kosong sesudah 20,5 dtk); batas
                 // pendek membunuhnya jadi gagal total. Pra-ambil di
@@ -151,7 +196,7 @@ object Sumber {
                     mentahUtama(id, episode, kecualiHost, bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val cadangan = async(Dispatchers.IO) {
+            val cadangan = lingkupSumber.async {
                 withTimeoutOrNull(15000) {
                     mentahCadangan(id, episode, cadanganId, cadanganRute, kecualiHost,
                         tolakPenyedia, cadanganEpisode)
@@ -159,42 +204,66 @@ object Sumber {
             }
             // Pintu cepat ketiga dicari paralel juga: 2 permintaan kecil,
             // melewati API utama yang bisa lambat/gagal (2026-12-16).
-            val megaplay = async(Dispatchers.IO) {
+            val megaplay = lingkupSumber.async {
                 withTimeoutOrNull(15000) {
                     mentahMegaPlay(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val anikage = async(Dispatchers.IO) {
+            val anikage = lingkupSumber.async {
                 withTimeoutOrNull(15000) {
                     mentahAnikage(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val kompi = async(Dispatchers.IO) {
+            val kompi = lingkupSumber.async {
                 withTimeoutOrNull(15000) {
                     mentahKompi(episode, kompiSlug, kecualiHost,
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val hasilUtama = utama.await()
-            // Cadangan lambat tidak boleh menahan calon utama yang siap
-            // (4 langkah berurutan di 4G bisa >8 dtk); beri tenggang 2 dtk.
-            // Utama kosong: tunggu cadangan sampai batasnya.
-            val hasilCadangan = if (hasilUtama.any { it.bersih })
-                withTimeoutOrNull(2000) { cadangan.await() } ?: emptyList()
-            else cadangan.await()
-            val hasilAnikage = if (hasilUtama.any { it.bersih })
-                withTimeoutOrNull(2000) { anikage.await() } ?: emptyList()
-            else anikage.await()
-            val hasilMega = if (hasilUtama.any { it.bersih })
-                withTimeoutOrNull(2000) { megaplay.await() } ?: emptyList()
-            else megaplay.await()
-            val hasilKompi = if (hasilUtama.any { it.bersih })
-                withTimeoutOrNull(2000) { kompi.await() } ?: emptyList()
-            else kompi.await()
-            hasilUtama + hasilMega + hasilAnikage + hasilCadangan + hasilKompi
-        }
+            // Balapan antar-sumber, bukan antre di belakang sumber utama:
+            // dulu hasilUtama.await() menahan semuanya sampai 25 dtk
+            // walau pintu cepat sudah siap 2 dtk (Naruto Shippuden ep1
+            // memuat lama di HP pengguna 2026-12-17). Begitu ada calon
+            // bersih+selaras, beri tenggang 1,2 dtk untuk calon
+            // pembanding/cadangan lalu lanjut validasi; sumber lambat
+            // ditinggal. Tanpa calon bersih sama sekali, tunggu semua
+            // sampai batas masing-masing (gagal jujur, bukan menyerah
+            // dini). Berlaku semua judul/episode, bukan satu judul.
+            val kanalSumber = Channel<List<Calon>>(Channel.UNLIMITED)
+            val semuaTugas = listOf(utama, cadangan, megaplay, anikage, kompi)
+            semuaTugas.forEach { tugas ->
+                lingkupSumber.async {
+                    kanalSumber.trySend(runCatching { tugas.await() }
+                        .getOrDefault(emptyList()))
+                }
+            }
+            val terkumpulSumber = mutableListOf<Calon>()
+            var sumberSelesai = 0
+            var bersihSejak = 0L
+            val mulaiSumber = System.currentTimeMillis()
+            while (sumberSelesai < semuaTugas.size) {
+                val adaBersih = terkumpulSumber.any { it.bersih && it.selaras && !it.dub }
+                val batas = when {
+                    adaBersih -> bersihSejak + 1200
+                    terkumpulSumber.any { it.bersih || it.subMenempel } ->
+                        mulaiSumber + 12000
+                    else -> mulaiSumber + 26000
+                }
+                val sisa = batas - System.currentTimeMillis()
+                if (sisa <= 0) break
+                val hasil = withTimeoutOrNull(sisa) { kanalSumber.receive() } ?: break
+                sumberSelesai++
+                terkumpulSumber += hasil
+                if (bersihSejak == 0L &&
+                    terkumpulSumber.any { it.bersih && it.selaras && !it.dub })
+                    bersihSejak = System.currentTimeMillis()
+                if (terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
+                    System.currentTimeMillis() - bersihSejak >= 600) break
+            }
+            terkumpulSumber
+        } finally { lingkupSumber.cancel() }
         val semuaUnik = mentah.distinctBy { it.url }
         // Sub ganda tidak boleh terjadi: hanya calon terbukti bersih yang
         // boleh diputar, ditambah calon sub Indonesia menempel tunggal
@@ -203,9 +272,10 @@ object Sumber {
         // menempel di bawah overlay Indonesia.
         val unik = semuaUnik.filter { it.bersih || it.subMenempel }
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
-        val lolos = coroutineScope {
+        val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val lolos = try {
             val kanal = Channel<Calon>(Channel.UNLIMITED)
-            val tugas = unik.map { c -> async(Dispatchers.IO) {
+            val tugas = unik.map { c -> lingkupValidasi.async {
                 validasi(c)?.let { kanal.trySend(it) } } }
             val terkumpul = mutableListOf<Calon>()
             // Calon pertama diberi 12 dtk: validasi 3 permintaan berurutan
@@ -220,14 +290,14 @@ object Sumber {
                 if (sisa <= 0) break
                 val c = withTimeoutOrNull(sisa) { kanal.receive() } ?: break
                 terkumpul += c
-                // Satu calon sub sangat cepat sudah cukup untuk mulai;
-                // calon lain menyusul lewat cari-ulang bila ini mati.
-                if (terkumpul.any { !it.dub && it.selaras && !it.cadangan &&
-                        it.cepatMs < 1200 } && terkumpul.size >= 2) break
+                // Dua calon lolos dan salah satunya bersih+selaras:
+                // cukup untuk mulai + satu cadangan ganti jalur.
+                // Menunggu calon ke-3/4 hanya menambah memuat.
+                if (terkumpul.size >= 2 && terkumpul.any {
+                        !it.dub && it.selaras && !it.subMenempel }) break
             }
-            tugas.forEach { it.cancel() }
             terkumpul
-        }
+        } finally { lingkupValidasi.cancel() }
         // Sub bersih + selaras dulu, lalu tercepat. Calon yang timeline-nya
         // tidak terbukti selaras tidak boleh menang hanya karena cepat:
         // sub Indonesia akan meleset dari audio (Black Clover ep23).
@@ -851,14 +921,18 @@ object Sumber {
         }.getOrDefault(emptyList())
     }
 
-    /** Pra-ambil saat Detail dibuka: calon tersimpan di cache + segmen pertama
-     *  calon teratas dihangatkan di CDN, jadi ketuk Putar langsung frame. */
+    /** Pra-ambil saat Detail dibuka: calon tersimpan di cache calon +
+     *  dua segmen pertama varian <=720p calon teratas disimpan ke cache
+     *  segmen HP, jadi ketuk Putar langsung frame dari lokal, bukan
+     *  menunggu jaringan. Berlaku semua judul/episode. */
+    @OptIn(UnstableApi::class)
     suspend fun praAmbil(id: Int, episode: Int, cadanganId: Int = 0, cadanganRute: String = "",
                          bersihTambahan: List<String> = emptyList(),
                          tolakPenyedia: List<String> = emptyList(),
                          cadanganEpisode: List<Int> = emptyList(),
                          judulTeks: String = "", donghua: Boolean = false,
-                         kompiSlug: String = "") {
+                         kompiSlug: String = "", ctx: Context? = null) {
+        if (ctx != null) siapkanCache(ctx)
         // Sub Indonesia diunduh sekalian selagi penonton di Detail.
         runCatching { Katalog.subIndonesia(id, episode) }
         val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
@@ -878,21 +952,54 @@ object Sumber {
                     return@runCatching
                 }
                 val master = teks(teratas.url)
-                val varian = master.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }
-                val urlVarian = when {
-                    varian == null -> teratas.url
-                    varian.startsWith("http") -> varian
-                    else -> teratas.url.substringBeforeLast("/") + "/" + varian
-                }
+                // Varian <=720p tertinggi, sama dengan kualitas awal
+                // pemutar; varian pertama playlist bisa 1080p berat.
+                val baris = master.lines().map { it.trim() }
+                val varian = baris.indices
+                    .filter { baris[it].startsWith("#EXT-X-STREAM-INF") }
+                    .mapNotNull { i ->
+                        val h = Regex("RESOLUTION=\\d+x(\\d+)").find(baris[i])
+                            ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                        baris.getOrNull(i + 1)?.takeIf { it.isNotBlank() && !it.startsWith("#") }
+                            ?.let { h to it }
+                    }
+                    .sortedBy { if (it.first in 1..720) -it.first else it.first }
+                    .firstOrNull()?.second
+                val urlVarian = if (varian == null) teratas.url else gabung(teratas.url, varian)
                 val daftar = if (urlVarian == teratas.url) master else teks(urlVarian)
-                val segmen = daftar.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") }
-                    ?: return@runCatching
-                val urlSegmen = if (segmen.startsWith("http")) segmen
-                    else urlVarian.substringBeforeLast("/") + "/" + segmen
-                klien.newCall(permintaan(teratas, urlSegmen, range = true))
-                    .execute().use { it.body?.bytes() }
+                val segmen = daftar.lines().map { it.trim() }
+                    .filter { it.isNotBlank() && !it.startsWith("#") }.take(2)
+                // Simpan segmen utuh ke cache HP lewat jalur yang sama
+                // dengan pemutar; tanpa cache, cukup hangatkan CDN.
+                val cache = cacheSegmen
+                if (cache == null) {
+                    segmen.firstOrNull()?.let {
+                        klien.newCall(permintaan(teratas, gabung(urlVarian, it), range = true))
+                            .execute().use { r -> r.body?.bytes() }
+                    }
+                    return@runCatching
+                }
+                val hulu = DefaultHttpDataSource.Factory().setUserAgent(UA)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(8000).setReadTimeoutMs(15000)
+                    .setDefaultRequestProperties(
+                        teratas.headers.ifEmpty { mapOf("Referer" to teratas.referer) })
+                val sumberData = CacheDataSource.Factory().setCache(cache)
+                    .setUpstreamDataSourceFactory(hulu)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    .createDataSource()
+                val buf = ByteArray(64 * 1024)
+                for (seg in segmen) {
+                    runCatching {
+                        sumberData.open(DataSpec(Uri.parse(gabung(urlVarian, seg))))
+                        while (sumberData.read(buf, 0, buf.size) != -1) { }
+                        sumberData.close()
+                    }
+                }
             }
         }
     }
+
 }
+
 
