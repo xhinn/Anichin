@@ -284,9 +284,30 @@ class UjiPutarTest {
             tolakPenyedia = tolakPenyedia, judulTeks = judulTeks) }
         Log.i("UjiPutar", "id=$id praAmbilMs=${System.currentTimeMillis() - tPra}")
         val t0 = System.currentTimeMillis()
-        val calon = runBlocking { Sumber.calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
-            tolakPenyedia = tolakPenyedia, judulTeks = judulTeks) }
-        Log.i("UjiPutar", "id=$id waktuCalonMs=${System.currentTimeMillis() - t0}")
+        // Alur benar: calon bersih pertama harus tiba sebelum
+        // pencarian penuh selesai (diputar langsung di aplikasi,
+        // cadangan menyusul di belakang layar).
+        var pertamaMs = -1L; var pertamaPenyedia = ""
+        var pertamaBersih = false; var pertamaSelaras = false
+        val calon = runBlocking { Sumber.calon(id, episode, paksaSegar = true,
+            cadanganId = cadanganId, cadanganRute = cadanganRute,
+            tolakPenyedia = tolakPenyedia, judulTeks = judulTeks,
+            onPertama = { daftar ->
+                if (pertamaMs < 0 && daftar.isNotEmpty()) {
+                    pertamaMs = System.currentTimeMillis() - t0
+                    pertamaPenyedia = daftar[0].penyedia
+                    pertamaBersih = daftar[0].bersih
+                    pertamaSelaras = daftar[0].selaras
+                }
+            }) }
+        val waktuCalonMs = System.currentTimeMillis() - t0
+        Log.i("UjiPutar", "id=$id waktuCalonMs=$waktuCalonMs " +
+            "calonPertamaMs=$pertamaMs penyediaPertama=$pertamaPenyedia " +
+            "bersihPertama=$pertamaBersih selarasPertama=$pertamaSelaras")
+        assertTrue("calon pertama tidak dikirim dini id=$id", pertamaMs >= 0)
+        assertTrue("calon pertama tidak bersih id=$id", pertamaBersih)
+        assertTrue("calon pertama sesudah pencarian penuh id=$id",
+            pertamaMs <= waktuCalonMs)
         Log.i("UjiPutar", "id=$id calon=${calon.size} kualitas=${calon.map { it.label }} cepatMs=${calon.map { it.cepatMs }} penyedia=${calon.map { it.penyedia }} server=${calon.map { it.server }} bersih=${calon.map { it.bersih }} cadangan=${calon.map { it.cadangan }}")
         assertTrue("tidak ada calon id=$id", calon.isNotEmpty())
         // Anti sub ganda: semua calon tampil wajib bersih.

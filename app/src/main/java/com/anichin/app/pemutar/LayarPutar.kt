@@ -316,6 +316,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         if (sudahCariUlang < 3) {
             sudahCariUlang += 1; memuat = true
             scope.launch {
+                val mulaiLangsung = java.util.concurrent.atomic.AtomicBoolean(false)
                 val baru = Sumber.calon(judul.id, episode,
                     kecualiHost = hostMati, paksaSegar = true,
                     cadanganId = judul.cadanganId,
@@ -324,10 +325,25 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug)
-                memuat = false
-                if (baru.isEmpty()) gagal = true
-                else { calon = Simpanan.urutSehat(ctx, baru); indeks = 0; siapkan(calon[0], posisi) }
+                    kompiSlug = judul.kompiSlug,
+                    onPertama = { daftar ->
+                        if (daftar.isNotEmpty() && mulaiLangsung.compareAndSet(false, true))
+                            scope.launch {
+                                val pertama = Simpanan.urutSehat(ctx, daftar)
+                                calon = pertama + calon.filter { c ->
+                                    pertama.none { it.url == c.url } }
+                                indeks = 0; memuat = false; gagal = false
+                                siapkan(calon[0], posisi)
+                            }
+                    })
+                if (mulaiLangsung.get()) {
+                    if (baru.isNotEmpty())
+                        calon = calon + baru.filter { c -> calon.none { it.url == c.url } }
+                } else {
+                    memuat = false
+                    if (baru.isEmpty()) gagal = true
+                    else { calon = Simpanan.urutSehat(ctx, baru); indeks = 0; siapkan(calon[0], posisi) }
+                }
             }
         } else { gagal = true; memuat = false }
     }
@@ -335,6 +351,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     fun cobaLagi() {
         gagal = false; memuat = true; sudahCariUlang = 0
         scope.launch {
+            val mulaiLangsung = java.util.concurrent.atomic.AtomicBoolean(false)
             val baru = Sumber.calon(judul.id, episode,
                 kecualiHost = hostMati, paksaSegar = true,
                     cadanganId = judul.cadanganId,
@@ -343,7 +360,17 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug)
+                    kompiSlug = judul.kompiSlug,
+                    onPertama = { daftar ->
+                        if (daftar.isNotEmpty() && mulaiLangsung.compareAndSet(false, true))
+                            scope.launch {
+                                val pertama = Simpanan.urutSehat(ctx, daftar)
+                                calon = pertama + calon.filter { c ->
+                                    pertama.none { it.url == c.url } }
+                                indeks = 0; memuat = false; gagal = false
+                                siapkan(calon[0], posisi)
+                            }
+                    })
             // Semua host sudah dikecualikan tapi tetap kosong: coba sekali
             // lagi tanpa pengecualian, host bisa pulih.
             val akhir = if (baru.isEmpty() && hostMati.isNotEmpty()) {
@@ -356,9 +383,14 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
                     kompiSlug = judul.kompiSlug)
             } else baru
-            memuat = false
-            if (akhir.isEmpty()) gagal = true
-            else { calon = Simpanan.urutSehat(ctx, akhir); indeks = 0; siapkan(calon[0], posisi) }
+            if (mulaiLangsung.get()) {
+                if (akhir.isNotEmpty())
+                    calon = calon + akhir.filter { c -> calon.none { it.url == c.url } }
+            } else {
+                memuat = false
+                if (akhir.isEmpty()) gagal = true
+                else { calon = Simpanan.urutSehat(ctx, akhir); indeks = 0; siapkan(calon[0], posisi) }
+            }
         }
     }
 
@@ -393,19 +425,43 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 }
             }
         }
-        calon = Simpanan.urutSehat(ctx, withTimeoutOrNull(24000) {
+        // Alur benar (pengguna 2026-12-17 03:32): calon bersih
+        // pertama langsung diputar begitu tiba, cadangan dicari
+        // di belakang layar dan digabung ke antrean, sub diambil
+        // paralel di atas dan tidak menahan video, macet ganti
+        // jalur otomatis. Berlaku semua judul/episode.
+        val awal = Simpanan.progresJudul(ctx, judul.id)
+            ?.takeIf { it.episode == episode }?.posisi ?: 0L
+        posisi = awal
+        val mulaiLangsung = java.util.concurrent.atomic.AtomicBoolean(false)
+        val daftarPenuh = Simpanan.urutSehat(ctx, withTimeoutOrNull(24000) {
             Sumber.calon(judul.id, episode, cadanganId = judul.cadanganId,
             cadanganRute = judul.cadanganRute,
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug) } ?: emptyList())
-        if (calon.isEmpty()) { gagal = true; memuat = false }
+                    kompiSlug = judul.kompiSlug,
+                    onPertama = { daftar ->
+                        if (daftar.isNotEmpty() && mulaiLangsung.compareAndSet(false, true))
+                            scope.launch {
+                                val pertama = Simpanan.urutSehat(ctx, daftar)
+                                calon = pertama + calon.filter { c ->
+                                    pertama.none { it.url == c.url } }
+                                indeks = 0; memuat = false
+                                android.util.Log.i("AnichinPutar",
+                                    "calonPertama langsung penyedia=${calon[0].penyedia} " +
+                                    "bersih=${calon[0].bersih} selaras=${calon[0].selaras}")
+                                siapkan(calon[0], awal)
+                            }
+                    }) } ?: emptyList())
+        if (mulaiLangsung.get()) {
+            // Jalur kini tidak diganggu; cadangan penuh antre di belakang.
+            if (daftarPenuh.isNotEmpty())
+                calon = calon + daftarPenuh.filter { c -> calon.none { it.url == c.url } }
+        } else if (daftarPenuh.isEmpty()) { gagal = true; memuat = false }
         else {
-            val awal = Simpanan.progresJudul(ctx, judul.id)
-                ?.takeIf { it.episode == episode }?.posisi ?: 0L
-            posisi = awal
+            calon = daftarPenuh
             siapkan(calon[0], awal)
             memuat = false
         }
@@ -588,7 +644,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat &&
                 player.bufferedPosition <= 0) {
                 macetSejak += 500
-                if (macetSejak >= 15000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false) }
+                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false) }
             } else macetSejak = 0
             // Macet di tengah (buffering 10 dtk, posisi tidak maju):
             // ganti jalur otomatis, penonton tidak menunggu host mati.
@@ -596,7 +652,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 player.playbackState == Player.STATE_BUFFERING &&
                 posisi == posisiTerakhir) {
                 bufferingSejak += 500
-                if (bufferingSejak >= 12000) {
+                if (bufferingSejak >= 8000) {
                     bufferingSejak = 0; gantiCalon(indeks + 1)
                 }
             } else bufferingSejak = 0

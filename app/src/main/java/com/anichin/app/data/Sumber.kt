@@ -180,7 +180,30 @@ object Sumber {
                       cadanganEpisode: List<Int> = emptyList(),
                       judulTeks: String = "", donghua: Boolean = false,
                       kompiSlug: String = "",
-                      tungguSemua: Boolean = false): List<Calon> = withContext(Dispatchers.IO) {
+                      tungguSemua: Boolean = false,
+                      onPertama: ((List<Calon>) -> Unit)? = null): List<Calon> = withContext(Dispatchers.IO) {
+        // Alur benar (pengguna 2026-12-17 03:32 "Terapkan"): calon
+        // bersih+selaras pertama langsung diputar, tidak menunggu
+        // tenggang balapan sumber dan validasi segmen selesai.
+        // Sumber lain tetap dicari di belakang layar; hasil penuh
+        // fungsi ini jadi antrean cadangan ganti-jalur. Sub tidak
+        // menahan video (diambil paralel di pemutar). Calon belum
+        // terbukti selaras tidak dikirim dini: sub bisa meleset.
+        var pertamaTerkirim = false
+        fun kirimPertama(daftar: List<Calon>, paksa: Boolean = false) {
+            if (pertamaTerkirim || onPertama == null) return
+            val siap = daftar.distinctBy { it.url }
+                .filter { it.bersih || it.subMenempel }
+                .sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
+                    .thenBy { it.subMenempel }
+                    .thenBy { urutanPintu(it.penyedia) }
+                    .thenBy { it.cadangan })
+            if (siap.isNotEmpty() &&
+                (paksa || siap.any { it.bersih && it.selaras && !it.dub })) {
+                pertamaTerkirim = true
+                runCatching { onPertama(siap.take(12)) }
+            }
+        }
         // Pengecualian per judul ikut kunci cache: katalog berubah,
         // calon lama dengan aturan lama tidak boleh terpakai lagi.
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
@@ -326,6 +349,9 @@ object Sumber {
                 if (bersihApapunSejak == 0L &&
                     terkumpulSumber.any { it.bersih || it.subMenempel })
                     bersihApapunSejak = System.currentTimeMillis()
+                // Calon bersih+selaras pertama tiba: putar sekarang,
+                // balapan sumber lanjut di belakang layar.
+                kirimPertama(terkumpulSumber)
                 if (!tungguSemua &&
                     terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
                     terkumpulSumber.filter { it.bersih && !it.dub }
@@ -341,6 +367,10 @@ object Sumber {
         // Tanpa keduanya, gagal jujur, jangan putar stream bersub
         // menempel di bawah overlay Indonesia.
         val unik = semuaUnik.filter { it.bersih || it.subMenempel }
+        // Balapan sumber selesai tanpa calon selaras: calon bersih
+        // yang ada langsung diputar, validasi segmen tidak menahan
+        // frame pertama; gagal di pemutar = ganti jalur otomatis.
+        kirimPertama(unik, paksa = true)
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
         val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val lolos = try {
