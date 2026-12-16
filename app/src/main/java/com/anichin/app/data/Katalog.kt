@@ -50,13 +50,20 @@ object Katalog {
             val r = http.newCall(Request.Builder().url("$PAGES/katalog.json").build()).execute()
             if (r.isSuccessful) r.body?.string() else null
         }.getOrNull()
-        val teks = when {
-            !segar.isNullOrBlank() -> { berkas.writeText(segar); segar }
-            berkas.exists() -> berkas.readText()
-            else -> ""
+        // Cache hanya ditimpa bila respons benar-benar katalog; respons rusak
+        // (HTML portal WiFi, JSON terpotong) jatuh ke cache lama.
+        fun urai(teks: String?): List<Judul>? = runCatching {
+            teks?.let { uraiKatalog(it) }?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+        urai(segar)?.let {
+            runCatching { berkas.writeText(segar!!) }
+            return@withContext it
         }
-        if (teks.isBlank()) return@withContext emptyList()
-        val arr = JSONObject(teks).optJSONArray("judul") ?: return@withContext emptyList()
+        urai(runCatching { berkas.readText() }.getOrNull()) ?: emptyList()
+    }
+
+    private fun uraiKatalog(teks: String): List<Judul> {
+        val arr = JSONObject(teks).optJSONArray("judul") ?: return emptyList()
         val hasil = mutableListOf<Judul>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
@@ -79,7 +86,7 @@ object Katalog {
                 kompiSlug = o.optString("kompiSlug"),
             )
         }
-        hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() && it.subEpisode.isNotEmpty() }
+        return hasil.filter { it.id > 0 && it.judul.isNotBlank() && it.poster.isNotBlank() && it.subEpisode.isNotEmpty() }
             .distinctBy { it.id }
     }
 

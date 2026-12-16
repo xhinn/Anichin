@@ -21,6 +21,7 @@ object Simpanan {
     fun simpanProgres(ctx: Context, p: Progres) {
         val o = JSONObject().put("id", p.id).put("ep", p.episode).put("pos", p.posisi)
             .put("dur", p.durasi).put("judul", p.judul).put("poster", p.poster)
+            .put("waktu", System.currentTimeMillis())
         val semua = JSONObject(prefs(ctx).getString("progres", "{}") ?: "{}")
         semua.put(p.id.toString(), o)
         prefs(ctx).edit().putString("progres", semua.toString())
@@ -29,11 +30,14 @@ object Simpanan {
 
     fun progres(ctx: Context): List<Progres> {
         val semua = JSONObject(prefs(ctx).getString("progres", "{}") ?: "{}")
-        return semua.keys().asSequence().map { k ->
-            val o = semua.getJSONObject(k)
+        val terakhir = prefs(ctx).getInt("terakhir", 0)
+        return semua.keys().asSequence().map { semua.getJSONObject(it) }
+            .sortedWith(compareByDescending<JSONObject> { it.optLong("waktu") }
+                .thenByDescending { it.optInt("id") == terakhir })
+            .map { o ->
             Progres(o.optInt("id"), o.optInt("ep", 1), o.optLong("pos"), o.optLong("dur"),
                 o.optString("judul"), o.optString("poster"))
-        }.sortedByDescending { it.posisi }.toList()
+        }.toList()
     }
 
     fun progresJudul(ctx: Context, id: Int): Progres? = progres(ctx).firstOrNull { it.id == id }

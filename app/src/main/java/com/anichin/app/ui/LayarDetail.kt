@@ -70,7 +70,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     val ctx = LocalContext.current
     // Pra-ambil calon + segmen pertama selagi penonton membaca detail.
     LaunchedEffect(judul.id) {
-        val ep = Simpanan.progresJudul(ctx, judul.id)?.episode ?: 1
+        val ep = Simpanan.progresJudul(ctx, judul.id)?.episode ?: judul.episodePertama
         Sumber.praAmbil(judul.id, ep, judul.cadanganId, judul.cadanganRute,
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
@@ -80,7 +80,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     }
     var favorit by remember { mutableStateOf(judul.id in Simpanan.favorit(ctx)) }
     val progres = remember { Simpanan.progresJudul(ctx, judul.id) }
-    val epAktif = progres?.episode ?: 1
+    val epAktif = progres?.episode ?: judul.episodePertama
 
     Box(Modifier.fillMaxSize().background(Krem)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

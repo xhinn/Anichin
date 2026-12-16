@@ -39,6 +39,8 @@ data class Judul(
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
     // Hanya episode bersub Indonesia yang tampil.
     val episodeTampil: List<Int> get() = subEpisode.ifEmpty { listOf(1) }
+    val episodePertama: Int get() = episodeTampil.minOrNull() ?: 1
+    fun episodeSesudah(ep: Int): Int? = episodeTampil.filter { it > ep }.minOrNull()
 }
 
 data class SubBerkas(val lang: String, val url: String)

@@ -280,8 +280,11 @@ object Sumber {
                 if (bersihSejak == 0L &&
                     terkumpulSumber.any { it.bersih && it.selaras && !it.dub })
                     bersihSejak = System.currentTimeMillis()
+                // Syarat harus sama dengan cabang batas di atas; kalau tidak,
+                // calon dub/sub menempel membuat batas = 0 + 3000 (sudah lewat)
+                // dan sumber lain langsung ditinggal.
                 if (bersihApapunSejak == 0L &&
-                    terkumpulSumber.any { it.bersih && !it.dub })
+                    terkumpulSumber.any { it.bersih || it.subMenempel })
                     bersihApapunSejak = System.currentTimeMillis()
                 if (terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
                     terkumpulSumber.filter { it.bersih && !it.dub }

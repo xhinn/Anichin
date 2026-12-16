@@ -55,6 +55,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,9 +118,27 @@ private fun Context.cariActivity(): Activity? {
     return null
 }
 
-@OptIn(UnstableApi::class)
 @Composable
 fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    // Layar penuh bertahan antar-episode; orientasi baru direset saat keluar pemutar.
+    val layarPenuh = remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            ctx.cariActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+    // Ganti episode = pemutar dan seluruh state baru. Tanpa key, listener,
+    // loop progres, dan gantiCalon tetap memegang nomor episode pertama.
+    key(judul.id, episode) {
+        IsiPutar(judul, episode, layarPenuh, onKembali, onEpisode)
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<Boolean>,
+                     onKembali: () -> Unit, onEpisode: (Int) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var calon by remember { mutableStateOf<List<Calon>>(emptyList()) }
@@ -131,7 +151,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var main by remember { mutableStateOf(false) }
     var posisi by remember { mutableLongStateOf(0L) }
     var durasi by remember { mutableLongStateOf(0L) }
-    var layarPenuh by remember { mutableStateOf(false) }
+    var layarPenuh by layarPenuhState
     var pembuka by remember(judul.id, episode) { mutableStateOf<LongRange?>(null) }
     var sudahLewati by remember(judul.id, episode) { mutableStateOf(false) }
     LaunchedEffect(judul.id, episode, durasi > 0) {
@@ -420,9 +440,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 gantiCalon(indeks + 1)
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED &&
-                    Simpanan.pengaturan(ctx, "otomatis") &&
-                    episode < judul.jumlahEpisode) onEpisode(episode + 1)
+                if (state == Player.STATE_ENDED && Simpanan.pengaturan(ctx, "otomatis"))
+                    judul.episodeSesudah(episode)?.let(onEpisode)
             }
         }
         player.addListener(pendengar)
@@ -430,15 +449,15 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             if (posisi > 0) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
             player.removeListener(pendengar); player.release()
-            ctx.cariActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
 
     // Frame pertama tampil: pra-ambil episode berikut di latar,
     // jadi tombol Berikutnya tidak menunggu pencarian calon lagi.
     LaunchedEffect(bingkai, episode) {
-        if (bingkai && episode < judul.jumlahEpisode) {
-            Sumber.praAmbil(judul.id, episode + 1, judul.cadanganId, judul.cadanganRute,
+        val berikut = judul.episodeSesudah(episode)
+        if (bingkai && berikut != null) {
+            Sumber.praAmbil(judul.id, berikut, judul.cadanganId, judul.cadanganRute,
                 bersihTambahan = judul.bersihTambahan,
                 tolakPenyedia = judul.tolakPenyedia,
                 cadanganEpisode = judul.cadanganEpisode,
@@ -627,12 +646,12 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     modifier = Modifier.weight(1f).height(36.dp),
                     colors = SliderDefaults.colors(thumbColor = Vermillion,
                         activeTrackColor = Vermillion, inactiveTrackColor = Color(0x66FFFFFF)))
-                if (episode < judul.jumlahEpisode) Row(
-                    Modifier.clickable { onEpisode(episode + 1) },
+                judul.episodeSesudah(episode)?.let { berikut -> Row(
+                    Modifier.clickable { onEpisode(berikut) },
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Berikutnya", color = Putih, fontSize = 12.sp)
                     Icon(Icons.Filled.SkipNext, null, tint = Putih, modifier = Modifier.size(18.dp))
-                }
+                } }
             }
         }
         if (!layarPenuh) Column(Modifier.padding(20.dp)) {

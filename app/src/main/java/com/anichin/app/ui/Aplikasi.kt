@@ -235,7 +235,7 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                     Text(meta, color = Color(0xFFE8DFCE),
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { onPutar(hero, 1) },
+                    Button(onClick = { onPutar(hero, hero.episodePertama) },
                         colors = ButtonDefaults.buttonColors(containerColor = Vermillion),
                         shape = RoundedCornerShape(50)) {
                         Icon(Icons.Filled.PlayArrow, null, tint = Putih)
