@@ -187,12 +187,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         // Semua header penyedia ikut (Referer + Origin); tanpa Origin
         // sebagian host segmen menjawab 403 walau master lolos.
         val pabrik = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
-            // CDN segmen bisa mengalihkan https<->http; validasi OkHttp
-            // mengikuti alihan itu, pemutar wajib sama atau gagal total.
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10000).setReadTimeoutMs(20000)
+            .setUserAgent("Mozilla/5.0")
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
@@ -215,8 +210,6 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 ?.let { hostMati = hostMati + it }
         }
         if (berikutnya < calon.size) {
-            // Koreksi posisi sebesar selisih geser timeline antarcalon,
-            // supaya adegan dan sub tidak melompat saat ganti calon.
             val koreksi = calon[berikutnya].geserSubMs -
                 (calon.getOrNull(indeks)?.geserSubMs ?: 0L)
             indeks = berikutnya
@@ -252,19 +245,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode)
-            // Semua host sudah dikecualikan tapi tetap kosong: coba sekali
-            // lagi tanpa pengecualian, host bisa pulih.
-            val akhir = if (baru.isEmpty() && hostMati.isNotEmpty()) {
-                hostMati = emptySet()
-                Sumber.calon(judul.id, episode, paksaSegar = true,
-                    cadanganId = judul.cadanganId, cadanganRute = judul.cadanganRute,
-                    bersihTambahan = judul.bersihTambahan,
-                    tolakPenyedia = judul.tolakPenyedia,
-                    cadanganEpisode = judul.cadanganEpisode)
-            } else baru
             memuat = false
-            if (akhir.isEmpty()) gagal = true
-            else { calon = akhir; indeks = 0; siapkan(akhir[0], posisi) }
+            if (baru.isEmpty()) gagal = true
+            else { calon = baru; indeks = 0; siapkan(baru[0], posisi) }
         }
     }
 
@@ -357,10 +340,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             if (player.duration > 0) durasi = player.duration
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
-            // 9 detik tanpa frame: ganti host; 4G lambat butuh waktu buffer.
+            // 6 detik tanpa frame: ganti host, jangan menunggu lama.
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat) {
                 macetSejak += 500
-                if (macetSejak >= 9000) { macetSejak = 0; gantiCalon(indeks + 1) }
+                if (macetSejak >= 6000) { macetSejak = 0; gantiCalon(indeks + 1) }
             } else macetSejak = 0
         }
     }
@@ -388,13 +371,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                     Spacer(Modifier.height(10.dp))
                     Text("Memuat video…", color = Putih, fontSize = 13.sp)
                 }
-            // Padding samping lebar: teks galat tidak menimpa ikon atas
-            // (laporan pengguna 2026-12-16, teks tertutup ikon pengaturan).
-            if (gagal) Column(Modifier.align(Alignment.Center)
-                .padding(horizontal = 76.dp, vertical = 24.dp),
+            if (gagal) Column(Modifier.align(Alignment.Center).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Sambungan lagi kurang bagus.", color = Putih,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("Sambungan lagi kurang bagus.", color = Putih, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text("Ketuk coba lagi, kami carikan jalur lain.", color = Color(0xFFCCCCCC),
                     fontSize = 13.sp, textAlign = TextAlign.Center)
@@ -430,8 +409,6 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             // Overlay hanya di stream bersih; stream bersub menempel tidak
             // ditimpa overlay (sub ganda, laporan Your Name 1:12).
             if (calon.getOrNull(indeks)?.bersih != false)
-                // Cue Indonesia digeser mengikuti timeline calon terpilih;
-                // cue Inggris milik calon itu sendiri tidak digeser.
                 Subtitel.cuePada(cues, posisi -
                     if (pilihanSub == "id")
                         (calon.getOrNull(indeks)?.geserSubMs ?: 0L) else 0L)
@@ -598,3 +575,5 @@ private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
             modifier = Modifier.size(16.dp).padding(start = 4.dp))
     }
 }
+---SHA 58dda06ebcf20cf2cc1e5435f81e472cbe239569---
+
