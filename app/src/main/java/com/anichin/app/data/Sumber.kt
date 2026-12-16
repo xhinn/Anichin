@@ -581,19 +581,28 @@ object Sumber {
      */
     private fun buktikanSelaras(id: Int, episode: Int,
                                 subs: List<SubBerkas>): Long? {
-        val en = subs.firstOrNull { it.lang == "en" }?.url ?: return null
+        // Trek Inggris dulu, Indonesia calon sebagai cadangan bukti.
+        val en = subs.firstOrNull { it.lang == "en" }?.url
+            ?: subs.firstOrNull { it.lang == "id" }?.url ?: return null
+        // Format VTT bisa HH:MM:SS.mmm atau MM:SS.mmm; regex lama
+        // hanya menerima yang pertama sehingga bukti pintu cepat
+        // gagal diam-diam dan calonnya kalah dari sumber lain
+        // (log emulator 2026-12-17: megaplay selalu kedua).
         fun cueMs(vtt: String): List<Long> =
-            Regex("""(\d+):(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
+            Regex("""(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
                 .findAll(vtt).map {
                     val (h, m, d, ms) = it.destructured
-                    ((h.toLong() * 60 + m.toLong()) * 60 + d.toLong()) * 1000 +
-                        ms.toLong()
+                    (((h.toLongOrNull() ?: 0L) * 60 + m.toLong()) * 60 +
+                        d.toLong()) * 1000 + ms.toLong()
                 }.toList()
         val klien = Katalog.http.newBuilder()
             .callTimeout(4, TimeUnit.SECONDS).build()
         fun ambil(url: String): String? = runCatching {
+            // CDN sub pintu cepat menolak tanpa Referer pintunya.
             klien.newCall(Request.Builder().url(url)
-                .header("User-Agent", UA).build()).execute().use { r ->
+                .header("User-Agent", UA)
+                .header("Referer", Katalog.basisMegaplay + "/")
+                .build()).execute().use { r ->
                     if (r.isSuccessful) r.body?.string() else null }
         }.getOrNull()
         val tugasEn = java.util.concurrent.CompletableFuture.supplyAsync { ambil(en) }
