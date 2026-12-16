@@ -239,7 +239,10 @@ object Sumber {
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
             "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}" +
             "/$kompiSlug"
-        if (!paksaSegar && kecualiHost.isEmpty()) synchronized(cacheCalon) {
+        // Pencarian lengkap latar tidak boleh dijawab cache balapan
+        // sebagian: ember sumber lambat hilang lagi dari panel.
+        if (!paksaSegar && !tungguSemua && kecualiHost.isEmpty())
+            synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
                 ?.let { return@withContext it.second }
         }
@@ -1456,3 +1459,4 @@ object Sumber {
     }
 
 }
+
