@@ -138,7 +138,11 @@ object Sumber {
         // ditinggal sesudah batas, tidak menahan calon yang sudah siap.
         val mentah = coroutineScope {
             val utama = async(Dispatchers.IO) {
-                withTimeoutOrNull(12000) {
+                // Judul belum ter-cache di sumber bisa 20 dtk (Your Name
+                // 2026-12-16: jawaban kosong sesudah 20,5 dtk); batas
+                // pendek membunuhnya jadi gagal total. Pra-ambil di
+                // Detail membuat ketuk Putar tetap langsung dari cache.
+                withTimeoutOrNull(25000) {
                     mentahUtama(id, episode, kecualiHost, bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
