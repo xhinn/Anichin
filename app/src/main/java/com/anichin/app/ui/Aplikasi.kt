@@ -1,12 +1,12 @@
 package com.anichin.app.ui
 
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +27,19 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,13 +77,13 @@ import com.anichin.app.pemutar.LayarPutar
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-private data class TabNav(val label: String, val ikon: ImageVector)
+private data class TabNav(val label: String, val ikon: ImageVector, val ikonAktif: ImageVector)
 private val TAB = listOf(
-    TabNav("Beranda", Icons.Filled.Home),
-    TabNav("Jelajah", Icons.Filled.Explore),
-    TabNav("Jadwal", Icons.Filled.CalendarMonth),
-    TabNav("Daftar Saya", Icons.Filled.VideoLibrary),
-    TabNav("Akun", Icons.Filled.Person),
+    TabNav("Beranda", Icons.Outlined.Home, Icons.Rounded.Home),
+    TabNav("Jelajah", Icons.Outlined.Explore, Icons.Rounded.Explore),
+    TabNav("Jadwal", Icons.Outlined.CalendarMonth, Icons.Rounded.CalendarMonth),
+    TabNav("Daftar Saya", Icons.Outlined.BookmarkBorder, Icons.Rounded.Bookmark),
+    TabNav("Akun", Icons.Outlined.Person, Icons.Rounded.Person),
 )
 
 @Composable
@@ -138,22 +146,38 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
 
 @Composable
 private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Putih).navigationBarsPadding()
-        .padding(horizontal = 8.dp, vertical = 8.dp)) {
-        TAB.forEachIndexed { i, t ->
-            val dipilih = i == aktif
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                .clickable { onPilih(i) }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(50))
-                    .background(if (dipilih) Vermillion.copy(alpha = 0.12f) else Color.Transparent),
-                    Alignment.Center) {
-                    Icon(t.ikon, null, tint = if (dipilih) Vermillion else TintaLembut,
-                        modifier = Modifier.size(22.dp))
+    Box(Modifier.fillMaxWidth().navigationBarsPadding()
+        .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth()
+            .shadow(14.dp, RoundedCornerShape(32.dp), clip = false,
+                ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+            .background(Putih, RoundedCornerShape(32.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            TAB.forEachIndexed { i, t ->
+                val dipilih = i == aktif
+                val warnaLatar by androidx.compose.animation.animateColorAsState(
+                    if (dipilih) Vermillion else Color.Transparent, label = "latarTab")
+                val warnaIkon by androidx.compose.animation.animateColorAsState(
+                    if (dipilih) Color.White else TintaLembut, label = "ikonTab")
+                val skala by androidx.compose.animation.core.animateFloatAsState(
+                    if (dipilih) 1.08f else 1f,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+                    label = "skalaTab")
+                Box(Modifier
+                    .size(48.dp)
+                    .graphicsLayer { scaleX = skala; scaleY = skala }
+                    .clip(CircleShape)
+                    .background(warnaLatar)
+                    .clickable(interactionSource = remember { MutableInteractionSource() },
+                        indication = null) { onPilih(i) },
+                    contentAlignment = Alignment.Center) {
+                    Icon(if (dipilih) t.ikonAktif else t.ikon, t.label, tint = warnaIkon,
+                        modifier = Modifier.size(24.dp))
                 }
-                Text(t.label, fontSize = 11.sp,
-                    color = if (dipilih) Vermillion else TintaLembut,
-                    fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Normal)
             }
         }
     }
@@ -260,3 +284,4 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         baris("Film", film)
     }
 }
+
