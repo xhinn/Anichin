@@ -192,7 +192,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     }
 }
 
-@OptIn(UnstableApi::class, ExperimentalMaterial3Api::class)
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<Boolean>,
                      onKembali: () -> Unit, onEpisode: (Int) -> Unit) {
