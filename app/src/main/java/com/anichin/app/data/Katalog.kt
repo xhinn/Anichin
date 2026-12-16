@@ -93,7 +93,8 @@ object Katalog {
         return withContext(Dispatchers.IO) {
             val url = "$PAGES/sub/$id/$episode.vtt"
             runCatching {
-                val r = http.newCall(Request.Builder().url(url).build()).execute()
+                val r = http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
+                    .newCall(Request.Builder().url(url).build()).execute()
                 val isi = if (r.isSuccessful) r.body?.string() ?: "" else ""
                 // Isi kosong/gagal TIDAK di-cache: cache kosong membuat
                 // overlay sub kosong seumur proses (audit donghua
@@ -111,3 +112,4 @@ object Katalog {
         synchronized(cacheSub) { cacheSub["$id/$episode"]?.second }
             ?.takeIf { it.contains("-->") }
 }
+
