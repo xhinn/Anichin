@@ -143,6 +143,49 @@ class UjiPutarTest {
     }
 
     @Test
+    fun calonKickassIkutBalapanDanMengalir() {
+        // Sumber mandiri kelima (2026-12-17): calon kickass wajib
+        // ikut balapan Frieren+Black Clover ep1, bersih, audio jpn,
+        // VTT Inggris tidak diteruskan (cue branding haram tampil),
+        // kualitas nyata 1080/720/360 ikut panel lebur, dan jalur
+        // kickass sendiri mengalir sampai frame tampil.
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking { Katalog.muat(ctx) }
+        for ((id, judul) in listOf(
+                52991 to "Frieren: Beyond Journey's End",
+                34572 to "Black Clover")) {
+            val calon = runBlocking { Sumber.calon(id, 1,
+                tolakPenyedia = listOf("icarus"), judulTeks = judul) }
+            Log.i("UjiPutar", "kickass id=$id penyedia=${calon.map { it.penyedia }} " +
+                "selaras=${calon.map { it.selaras }}")
+            val kick = calon.firstOrNull { it.penyedia == "kickass" }
+            assertTrue("calon kickass tidak ikut balapan id=$id", kick != null)
+            assertTrue("calon kickass tidak bersih id=$id", kick!!.bersih)
+            assertTrue("calon kickass tanpa audioJpn id=$id", kick.audioJpn)
+            assertTrue("VTT kickass diteruskan ke pemutar id=$id",
+                kick.subs.isEmpty())
+            val lengkap = runBlocking { Sumber.lengkapiKualitas(listOf(kick)) }
+            Log.i("UjiPutar", "kickass id=$id kualitas=${lengkap[0].kualitas} " +
+                "selaras=${kick.selaras} geser=${kick.geserSubMs}")
+            assertTrue("kualitas kickass bukan 1080/720/360 id=$id " +
+                "${lengkap[0].kualitas}",
+                lengkap[0].kualitas.containsAll(listOf(1080, 720, 360)))
+        }
+        // Jalur kickass sendiri: tolak semua penyedia lain, frame
+        // Frieren ep1 wajib tampil dari CDN sumber kelima.
+        val subId = runBlocking { Katalog.subIndonesia(52991, 1) }
+        assertTrue("sub Indonesia Frieren belum ada", subId != null)
+        var aktivitas: MainActivity? = null
+        ActivityScenario.launch(MainActivity::class.java).use { sk ->
+            sk.onActivity { aktivitas = it }
+            putar(ctx, 52991, 1, subId, aktivitas,
+                tolakPenyedia = listOf("icarus", "anikoto", "megaplay",
+                    "vidtube", "anikage", "cadangan", "animekompi"),
+                judulTeks = "Frieren: Beyond Journey's End")
+        }
+    }
+
+    @Test
     fun gayaSubRapiDiAtasSeekBar() {
         // Laporan pengguna: sub berlatar hitam lebar menutupi kontrol.
         // Gambar SubOverlay asli di kotak video 16:9, periksa posisinya.
@@ -223,6 +266,8 @@ class UjiPutarTest {
                 // lolos di jalur yang berbeda dari HP pengguna.
                 val pemilih = DefaultTrackSelector(ctx).apply {
                     parameters = buildUponParameters()
+                        .setPreferredAudioLanguages(
+                            if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray())
                         .setPreferredTextLanguage("id")
                         .setMaxVideoSize(854, 480)
                         .setExceedVideoConstraintsIfNecessary(true)

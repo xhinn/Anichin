@@ -245,6 +245,14 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
+            // Sumber mandiri kelima dicari paralel juga: CDN sendiri,
+            // tidak ikut tumbang bersama keluarga pintu cepat.
+            val kickass = lingkupSumber.async {
+                withTimeoutOrNull(15000) {
+                    mentahKickass(id, episode, judulTeks, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             // Balapan antar-sumber, bukan antre di belakang sumber utama:
             // dulu hasilUtama.await() menahan semuanya sampai 25 dtk
             // walau pintu cepat sudah siap 2 dtk (Naruto Shippuden ep1
@@ -255,7 +263,7 @@ object Sumber {
             // sampai batas masing-masing (gagal jujur, bukan menyerah
             // dini). Berlaku semua judul/episode, bukan satu judul.
             val kanalSumber = Channel<List<Calon>>(Channel.UNLIMITED)
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kompi)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kompi, kickass)
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
                     kanalSumber.trySend(runCatching { tugas.await() }
@@ -601,7 +609,8 @@ object Sumber {
      * Gagal/tidak cocok = null, calon tetap cadangan tidak selaras.
      */
     private fun buktikanSelaras(id: Int, episode: Int,
-                                subs: List<SubBerkas>): Long? {
+                                subs: List<SubBerkas>,
+                                headers: Map<String, String> = emptyMap()): Long? {
         // Trek Inggris dulu, Indonesia calon sebagai cadangan bukti.
         val en = subs.firstOrNull { it.lang == "en" }?.url
             ?: subs.firstOrNull { it.lang == "id" }?.url ?: return null
@@ -618,15 +627,19 @@ object Sumber {
                 }.toList()
         val klien = Katalog.http.newBuilder()
             .callTimeout(4, TimeUnit.SECONDS).build()
-        fun ambil(url: String): String? = runCatching {
-            // CDN sub pintu cepat menolak tanpa Referer pintunya.
-            klien.newCall(Request.Builder().url(url)
-                .header("User-Agent", UA)
-                .header("Referer", Katalog.basisMegaplay + "/")
-                .build()).execute().use { r ->
+        fun ambil(url: String, hdr: Map<String, String> = emptyMap()): String? =
+            runCatching {
+                // CDN sub menolak tanpa header pintunya: pintu cepat
+                // Referer megaplay, sumber kelima Referer+Origin
+                // host player-nya (diteruskan pemanggil).
+                val b = Request.Builder().url(url).header("User-Agent", UA)
+                if (hdr.isEmpty()) b.header("Referer", Katalog.basisMegaplay + "/")
+                else hdr.forEach { (k, v) -> b.header(k, v) }
+                klien.newCall(b.build()).execute().use { r ->
                     if (r.isSuccessful) r.body?.string() else null }
-        }.getOrNull()
-        val tugasEn = java.util.concurrent.CompletableFuture.supplyAsync { ambil(en) }
+            }.getOrNull()
+        val tugasEn = java.util.concurrent.CompletableFuture.supplyAsync {
+            ambil(en, headers) }
         val isiId = Katalog.isiSubIndonesia(id, episode)
             ?: ambil("https://anichin-23w.pages.dev/sub/$id/$episode.vtt")
             ?: return null
@@ -636,13 +649,25 @@ object Sumber {
         // Jumlah cue jauh beda = trek lain (tanda/karaoke), bukan dialog sama.
         val rasio = cueEn.size.toDouble() / cueId.size
         if (rasio < 0.85 || rasio > 1.18) return null
-        val n = minOf(cueId.size, cueEn.size)
-        val selisih = (0 until n).map { cueEn[it] - cueId[it] }.sorted()
-        val median = selisih[n / 2]
-        if (kotlin.math.abs(median) > 600) return null
-        val sebaran = selisih.count {
-            kotlin.math.abs(it - median) <= 800 }.toDouble() / n
-        return if (sebaran >= 0.75) median else null
+        // Cue branding di awal VTT calon (nama situs 0-5 dtk)
+        // menggeser pasangan indeks satu cue: coba geser indeks
+        // -2..2, ambil pasangan tersebar paling rapat. Tanpa ini
+        // timeline yang persis sama terbaca meleset satu dialog.
+        var terbaik: Long? = null; var skorTerbaik = -1.0
+        for (geserIndeks in -2..2) {
+            val pasangan = cueId.indices.mapNotNull { i ->
+                cueEn.getOrNull(i + geserIndeks)?.let { it - cueId[i] } }
+            if (pasangan.size < 20) continue
+            val urut = pasangan.sorted()
+            val median = urut[urut.size / 2]
+            if (kotlin.math.abs(median) > 600) continue
+            val sebaran = pasangan.count {
+                kotlin.math.abs(it - median) <= 800 }.toDouble() / pasangan.size
+            if (sebaran >= 0.75 && sebaran > skorTerbaik) {
+                skorTerbaik = sebaran; terbaik = median
+            }
+        }
+        return terbaik
     }
 
     /**
@@ -790,6 +815,160 @@ object Sumber {
                 cadangan = true, selaras = geser != null))
         }
         return emptyList()
+    }
+
+
+    // Slug judul di sumber kelima, dicocokkan sekali per judul.
+    private val cacheKickass = mutableMapOf<Int, String>()
+
+    /**
+     * Calon sumber mandiri kelima (KickAssAnime, CDN krussdomi beda
+     * dari megaplay/anikoto/anikage/anipm): frame 3 titik 6/6 bersih
+     * Frieren+Black Clover/One Piece, HLS 1080/720/360, VTT terpisah,
+     * offset sub Frieren 0,00 dtk (uji 2026-12-17). Anime Jepang
+     * saja (donghua kosong di sana, tidak pernah dicoba untuk
+     * donghua). Pola: fsearch judul katalog -> slug cocok persis
+     * judul (salah musim = tidak ada calon, tidak ditebak) ->
+     * episodes lang=ja-JP -> servers -> props player (manifest+VTT).
+     * Master/segmen/VTT wajib Referer+Origin host player. Audio
+     * rendition banyak bahasa: pemutar wajib memilih jpn eksplisit
+     * (audioJpn). Cue branding situs di VTT Inggrisnya haram tampil:
+     * VTT itu hanya bukti selaras di sini, yang digambar penonton
+     * sub Indonesia katalog. Selaras hanya bila timing VTT Inggris
+     * cocok sub katalog (buktikanSelaras); selain itu selaras=false
+     * dan tidak mendahului calon terbukti. Alamat dari aturan Pages
+     * kunci "kickass".
+     */
+    private fun mentahKickass(id: Int, episode: Int, judulTeks: String,
+                              donghua: Boolean, kecualiHost: Set<String>,
+                              bersihTambahan: List<String>,
+                              tolakPenyedia: List<String>): List<Calon> {
+        if (donghua || "kickass" in tolakPenyedia || judulTeks.isBlank()) {
+            return emptyList()
+        }
+        val basis = Katalog.basisKickass
+        val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+        fun teks(url: String, headers: Map<String, String>): String? = runCatching {
+            val b = Request.Builder().url(url).header("User-Agent", UA)
+            headers.forEach { (k, v) -> b.header(k, v) }
+            klien.newCall(b.build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull()
+        fun json(url: String): JSONObject? =
+            teks(url, mapOf("Referer" to "$basis/"))
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+        var slug = synchronized(cacheKickass) { cacheKickass[id] } ?: ""
+        if (slug.isBlank()) {
+            val kueri = listOf(judulTeks,
+                judulTeks.substringBefore(":").trim(),
+                judulTeks.substringBefore(" Season").trim())
+                .filter { it.isNotBlank() }.distinct()
+            for (q in kueri) {
+                val badan = JSONObject().put("query", q).put("page", 1).toString()
+                    .toRequestBody("application/json".toMediaType())
+                val hasil = runCatching {
+                    klien.newCall(Request.Builder().url("$basis/api/fsearch")
+                        .header("User-Agent", UA).header("Referer", "$basis/")
+                        .post(badan).build()).execute().use { r ->
+                            if (r.isSuccessful) JSONObject(r.body?.string() ?: "")
+                            else null }
+                }.getOrNull()?.optJSONArray("result") ?: continue
+                for (i in 0 until hasil.length()) {
+                    val o = hasil.optJSONObject(i) ?: continue
+                    val cocok = norm(o.optString("title_en")) == norm(judulTeks) ||
+                        norm(o.optString("title")) == norm(judulTeks)
+                    if (!cocok) continue
+                    // Wajib ada trek sub Jepang; entri tanpa locale
+                    // ja-JP (spin-off/mini) bukan judul ini.
+                    val locales = o.optJSONArray("locales")
+                    val adaJa = locales != null && (0 until locales.length())
+                        .any { locales.optString(it) == "ja-JP" }
+                    if (!adaJa) continue
+                    slug = o.optString("slug"); break
+                }
+                if (slug.isNotBlank()) break
+            }
+            if (slug.isBlank()) return emptyList()
+            synchronized(cacheKickass) { cacheKickass[id] = slug }
+        }
+        val eps = json("$basis/api/show/$slug/episodes?ep=$episode&lang=ja-JP")
+            ?.optJSONArray("result") ?: return emptyList()
+        var slugEp = ""
+        for (i in 0 until eps.length()) {
+            val e = eps.optJSONObject(i) ?: continue
+            if (e.optDouble("episode_number", -1.0) == episode.toDouble()) {
+                slugEp = e.optString("slug"); break
+            }
+        }
+        if (slugEp.isBlank()) return emptyList()
+        val servers = json("$basis/api/show/$slug/episode/ep-$episode-$slugEp")
+            ?.optJSONArray("servers") ?: return emptyList()
+        var cadanganCalon: Calon? = null
+        for (i in 0 until servers.length()) {
+            val srv = servers.optJSONObject(i) ?: continue
+            val srcMentah = srv.optString("src")
+            if (srcMentah.isBlank()) continue
+            val src = when {
+                srcMentah.startsWith("http") -> srcMentah
+                srcMentah.startsWith("//") -> "https:$srcMentah"
+                else -> basis + "/" + srcMentah.trimStart('/')
+            }
+            // Props player HTML-escaped (&quot;): buka dulu, kalau
+            // tidak regex tuple sub tidak pernah ketemu dan yang
+            // tertangkap hanya preview-*.vtt (terbukti simulasi E2B).
+            val html = teks(src, mapOf("Referer" to "$basis/"))
+                ?.replace("&quot;", "\"")?.replace("&#34;", "\"")
+                ?.replace("&amp;", "&") ?: continue
+            val manifestMentah = Regex("""(?:https?:)?//[^\s"'<>]+master\.m3u8""")
+                .find(html)?.value ?: continue
+            val url = if (manifestMentah.startsWith("//")) "https:$manifestMentah"
+                else manifestMentah
+            if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) {
+                continue
+            }
+            // Origin diturunkan dari host player, jangan hardcode:
+            // host player bisa pindah mengikuti domain sumber.
+            val origin = runCatching {
+                val u = java.net.URI(src); "${u.scheme}://${u.host}"
+            }.getOrDefault("https://krussdomi.com")
+            val headers = mapOf("Referer" to "$origin/", "Origin" to origin)
+            // Sub tuple Astro [0, nilai]; format server lain bisa
+            // beda (CatStream tanpa daftar tuple), cadangan regex
+            // .vtt polos tanpa preview-*.vtt (trek pratinjau kosong).
+            val subs = Regex(
+                """"language":\[0,"([a-zA-Z-]+)"\],"name":\[0,"[^"]*"\],"src":\[0,"([^"]+\.vtt)\"""")
+                .findAll(html).map {
+                    SubBerkas(it.groupValues[1].lowercase().take(2),
+                        it.groupValues[2])
+                }.distinctBy { it.url }.toList()
+                .ifEmpty {
+                    Regex("""https?://[^\s"'<>]+\.vtt""").findAll(html)
+                        .map { it.value }
+                        .filter { "/preview-" !in it }
+                        .map { SubBerkas("", it) }
+                        .distinctBy { it.url }.toList()
+                }
+            // Bersih dari frame pilot 2 judul x 2 server (soft-sub
+            // player lang=ja-JP); tanpa VTT Inggris terukur calon
+            // tetap selaras=false, hanya cadangan ganti-jalur.
+            val geser = if (subs.any { it.lang == "en" })
+                buktikanSelaras(id, episode, subs, headers) else null
+            val calon = Calon(url, "$origin/", "Sub",
+                // VTT Inggris tidak diteruskan ke pemutar: cue
+                // branding situsnya haram tampil, sub Indonesia
+                // katalog yang digambar.
+                subs = emptyList(), dub = false, headers = headers,
+                penyedia = "kickass", server = srv.optString("name"),
+                bersih = true, geserSubMs = geser ?: 0L,
+                cadangan = true, selaras = geser != null, audioJpn = true)
+            // Server pertama yang daftar subnya lengkap menang;
+            // yang manifest saja disimpan cadangan sambil server
+            // berikut dicoba (nama server berputar, jangan kunci).
+            if (subs.isNotEmpty()) return listOf(calon)
+            if (cadanganCalon == null) cadanganCalon = calon
+        }
+        return listOfNotNull(cadanganCalon)
     }
 
     /**

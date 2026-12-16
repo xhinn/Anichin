@@ -85,6 +85,9 @@ data class Calon(
     // (ada sub menempel) tapi tetap boleh diputar karena subnya
     // tunggal Indonesia terbukti frame per judul.
     val subMenempel: Boolean = false,
+    // Audio rendition banyak bahasa (sumber kelima): pemutar wajib
+    // memilih trek Jepang eksplisit, bawaan bisa bahasa lain.
+    val audioJpn: Boolean = false,
 )
 
 fun labelGenre(g: String): String = when (g) {

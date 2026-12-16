@@ -26,6 +26,10 @@ object Katalog {
     @Volatile var basisAnikageProxy = "https://og.bakayaro.live"
     // Sumber sub Indonesia menempel: alamat diganti lewat aturan.json.
     @Volatile var basisKompi = "https://v11.animekompi.sbs"
+    // Sumber mandiri kelima (CDN sendiri, frame 3 titik 6/6 bersih
+    // 2026-12-17): domainnya berputar, alamat wajib dari aturan Pages
+    // kunci "kickass" supaya bisa diganti tanpa APK baru.
+    @Volatile var basisKickass = "https://kaa.lt"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -49,6 +53,7 @@ object Katalog {
                 o.optString("anikage").takeIf { it.startsWith("https://") }?.let { basisAnikage = it }
                 o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
                 o.optString("animekompi").takeIf { it.startsWith("https://") }?.let { basisKompi = it }
+                o.optString("kickass").takeIf { it.startsWith("https://") }?.let { basisKickass = it.trimEnd('/') }
             }
         }
         val segar = runCatching {
