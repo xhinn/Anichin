@@ -14,6 +14,12 @@ object Katalog {
     const val PAGES = "https://anichin-23w.pages.dev"
     @Volatile var basisSumber = "https://tsukuyomi.tv"
     @Volatile var basisCadangan = "https://anipm.pk"
+    // Pintu cepat ketiga (lolos frame+selaras 3/3, 2026-12-16): alamat
+    // bisa diganti lewat aturan Pages bila domain pintunya pindah.
+    @Volatile var basisMegaplay = "https://megaplay.buzz"
+    // Sumber keempat (lolos pilot frame donghua+anime, 2026-12-16).
+    @Volatile var basisAnikage = "https://anikage.cc"
+    @Volatile var basisAnikageProxy = "https://og.bakayaro.live"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -32,6 +38,9 @@ object Katalog {
                 val o = JSONObject(r.body?.string() ?: "")
                 o.optString("sumber").takeIf { it.startsWith("https://") }?.let { basisSumber = it }
                 o.optString("cadangan").takeIf { it.startsWith("https://") }?.let { basisCadangan = it }
+                o.optString("megaplay").takeIf { it.startsWith("https://") }?.let { basisMegaplay = it }
+                o.optString("anikage").takeIf { it.startsWith("https://") }?.let { basisAnikage = it }
+                o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
             }
         }
         val segar = runCatching {
@@ -98,4 +107,3 @@ object Katalog {
         synchronized(cacheSub) { cacheSub["$id/$episode"]?.second }
             ?.takeIf { it.contains("-->") }
 }
-
