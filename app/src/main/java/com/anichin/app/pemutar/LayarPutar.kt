@@ -83,7 +83,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -145,6 +145,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
     var batasDiangkat by remember { mutableStateOf(false) }
+    var macetSejak by remember { mutableLongStateOf(0L) }
+    var tanpaBingkai by remember { mutableLongStateOf(0L) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sudahCariUlang by remember { mutableIntStateOf(0) }
     // Pilihan kualitas nyata dari varian stream terpilih; 0 = Otomatis.
@@ -155,7 +157,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
         DefaultTrackSelector(ctx).apply {
             parameters = buildUponParameters()
                 .setPreferredTextLanguage("id")
-                .setMaxVideoSize(1280, 720)
+                .setMaxVideoSize(854, 480)
+                .setExceedVideoConstraintsIfNecessary(true)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
@@ -204,13 +207,14 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             .setSubtitleConfigurations(subs).build()
         // Semua header penyedia ikut (Referer + Origin); tanpa Origin
         // sebagian host segmen menjawab 403 walau master lolos.
-        val pabrik = DefaultHttpDataSource.Factory()
+        // Pemutar wajib memakai tumpukan jaringan yang sama dengan
+        // validasi calon (OkHttp: HTTP/2, alihan https<->http, header
+        // persis). Dulu pemutar memakai HttpURLConnection bawaan:
+        // calon lolos validasi OkHttp di HP tetapi gagal dimuat
+        // pemutar di semua judul (laporan pengguna 2026-12-17).
+        val pabrik = OkHttpDataSource.Factory(Katalog.http)
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
-            // CDN segmen bisa mengalihkan https<->http; validasi OkHttp
-            // mengikuti alihan itu, pemutar wajib sama atau gagal total.
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(6000).setReadTimeoutMs(12000)
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
@@ -224,18 +228,26 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setExceedVideoConstraintsIfNecessary(true)
             .setMaxVideoSize(
-                if (kualitasPilih > 0) 1920 else 1280,
-                if (kualitasPilih > 0) 1080 else 720)
+                if (kualitasPilih > 0) 1920 else 854,
+                if (kualitasPilih > 0) 1080 else 480)
             .build()
         batasDiangkat = false
-        player.setMediaSource(DefaultMediaSourceFactory(Sumber.pabrikCache(pabrik)).createMediaSource(item), posisiAwal)
+        // Timer macet wajib mulai dari nol untuk calon ini: timer
+        // lama membuat calon berikutnya hanya dapat sisa waktu
+        // dan semua calon habis bergiliran (audit 2026-12-17).
+        macetSejak = 0; tanpaBingkai = 0
+        // Tanpa CacheDataSource: playlist HLS ikut ter-cache dan
+        // segmen pra-ambil setengah jadi bisa meracuni pemutaran
+        // berikutnya (stuck memuat semua judul 2026-12-17).
+        player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), posisiAwal)
         player.prepare(); player.playWhenReady = true
         bingkai = false
     }
 
-    fun gantiCalon(berikutnya: Int) {
-        calon.getOrNull(indeks)?.let { c ->
+    fun gantiCalon(berikutnya: Int, blacklist: Boolean = true) {
+        if (blacklist) calon.getOrNull(indeks)?.let { c ->
             runCatching { java.net.URI(c.url).host }.getOrNull()
                 ?.let { hostMati = hostMati + it }
         }
@@ -401,6 +413,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 if (kualitasPilih > 0) Kualitas.pilih(player, pemilih, kualitasPilih)
             }
             override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.e("AnichinPutar",
+                    "gagal calon=$indeks kode=${error.errorCodeName} " +
+                    "penyedia=${calon.getOrNull(indeks)?.penyedia}")
                 // Gagal langsung ganti calon berikutnya, tidak mengulang tautan mati.
                 gantiCalon(indeks + 1)
             }
@@ -433,10 +448,8 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
     }
 
     LaunchedEffect(Unit) {
-        var macetSejak = 0L
         var posisiTerakhir = -1L
         var bufferingSejak = 0L
-        var tanpaBingkai = 0L
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
@@ -454,10 +467,14 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             if (player.duration > 0) durasi = player.duration
             if (posisi > 3000) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
-            // 6 detik tanpa frame: ganti host, jangan stuck di satu jalur.
-            if (!bingkai && calon.isNotEmpty() && !gagal && !memuat) {
+            // 15 detik tanpa frame DAN buffer tidak maju: ganti host.
+            // Batas 6 detik lama membuang calon sehat di 4G lambat
+            // sebelum frame pertama sempat tiba, lalu semua calon
+            // habis bergiliran dan layar gagal total (2026-12-17).
+            if (!bingkai && calon.isNotEmpty() && !gagal && !memuat &&
+                player.bufferedPosition <= 0) {
                 macetSejak += 500
-                if (macetSejak >= 6000) { macetSejak = 0; gantiCalon(indeks + 1) }
+                if (macetSejak >= 15000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false) }
             } else macetSejak = 0
             // Macet di tengah (buffering 10 dtk, posisi tidak maju):
             // ganti jalur otomatis, penonton tidak menunggu host mati.
@@ -465,7 +482,7 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 player.playbackState == Player.STATE_BUFFERING &&
                 posisi == posisiTerakhir) {
                 bufferingSejak += 500
-                if (bufferingSejak >= 7000) {
+                if (bufferingSejak >= 12000) {
                     bufferingSejak = 0; gantiCalon(indeks + 1)
                 }
             } else bufferingSejak = 0
@@ -473,9 +490,9 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             // gagal + Coba lagi, jangan stuck Memuat ber menit-menit
             // (Black Clover ep1 2026-12-17). Pencarian latar yang
             // akhirnya berhasil tetap memulihkan layar lewat frame.
-            if (!bingkai && !gagal) {
+            if (!bingkai && !gagal && !memuat && calon.isNotEmpty()) {
                 tanpaBingkai += 500
-                if (tanpaBingkai >= 30000) {
+                if (tanpaBingkai >= 45000) {
                     tanpaBingkai = 0; gagal = true; memuat = false
                 }
             } else tanpaBingkai = 0
@@ -760,5 +777,6 @@ private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
             modifier = Modifier.size(16.dp).padding(start = 4.dp))
     }
 }
+
 
 

@@ -300,7 +300,7 @@ object Sumber {
             val mulai = System.currentTimeMillis()
             while (terkumpul.size < 6 && terkumpul.size < unik.size) {
                 val batas = when {
-                    terkumpul.isEmpty() -> mulai + 8000
+                    terkumpul.isEmpty() -> mulai + 12000
                     terkumpul.none { !it.dub && it.selaras } -> mulai + 6000
                     else -> mulai + 2500
                 }
@@ -1022,31 +1022,14 @@ object Sumber {
                 val daftar = if (urlVarian == teratas.url) master else teks(urlVarian)
                 val segmen = daftar.lines().map { it.trim() }
                     .filter { it.isNotBlank() && !it.startsWith("#") }.take(2)
-                // Simpan segmen utuh ke cache HP lewat jalur yang sama
-                // dengan pemutar; tanpa cache, cukup hangatkan CDN.
-                val cache = cacheSegmen
-                if (cache == null) {
-                    segmen.firstOrNull()?.let {
+                // Hangatkan CDN saja lewat OkHttp. Segmen TIDAK
+                // disimpan ke SimpleCache: playlist/segmen setengah
+                // jadi di cache meracuni pemutaran (stuck semua
+                // judul 2026-12-17); pemutar kini tanpa cache.
+                segmen.forEach {
+                    runCatching {
                         klien.newCall(permintaan(teratas, gabung(urlVarian, it), range = true))
                             .execute().use { r -> r.body?.bytes() }
-                    }
-                    return@runCatching
-                }
-                val hulu = DefaultHttpDataSource.Factory().setUserAgent(UA)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(8000).setReadTimeoutMs(15000)
-                    .setDefaultRequestProperties(
-                        teratas.headers.ifEmpty { mapOf("Referer" to teratas.referer) })
-                val sumberData = CacheDataSource.Factory().setCache(cache)
-                    .setUpstreamDataSourceFactory(hulu)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                    .createDataSource()
-                val buf = ByteArray(64 * 1024)
-                for (seg in segmen) {
-                    runCatching {
-                        sumberData.open(DataSpec(Uri.parse(gabung(urlVarian, seg))))
-                        while (sumberData.read(buf, 0, buf.size) != -1) { }
-                        sumberData.close()
                     }
                 }
             }
@@ -1054,6 +1037,7 @@ object Sumber {
     }
 
 }
+
 
 
 

@@ -8,7 +8,8 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -217,12 +218,20 @@ class UjiPutarTest {
             val latch = CountDownLatch(1)
             lateinit var player: ExoPlayer
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                // Cerminkan pemutar aplikasi persis: batas awal
+                // 720p + buffer yang sama, supaya uji emulator tidak
+                // lolos di jalur yang berbeda dari HP pengguna.
                 val pemilih = DefaultTrackSelector(ctx).apply {
                     parameters = buildUponParameters()
                         .setPreferredTextLanguage("id")
+                        .setMaxVideoSize(854, 480)
+                        .setExceedVideoConstraintsIfNecessary(true)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
                 }
-                player = ExoPlayer.Builder(ctx).setTrackSelector(pemilih).build()
+                player = ExoPlayer.Builder(ctx).setTrackSelector(pemilih)
+                    .setLoadControl(DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(20_000, 60_000, 800, 1_500).build())
+                    .build()
                 aktivitas?.let { act ->
                     val pv = androidx.media3.ui.PlayerView(act)
                     pv.player = player; pv.useController = false
@@ -244,7 +253,9 @@ class UjiPutarTest {
                 val item = MediaItem.Builder().setUri(c.url)
                     .apply { if (!mp4) setMimeType(MimeTypes.APPLICATION_M3U8) }
                     .setSubtitleConfigurations(subs).build()
-                val pabrik = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0")
+                val pabrik = OkHttpDataSource.Factory(Katalog.http)
+                    .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+                        "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
                     .setDefaultRequestProperties(
                         c.headers.ifEmpty { mapOf("Referer" to c.referer) })
                 player.setMediaSource(DefaultMediaSourceFactory(pabrik).createMediaSource(item), lompatKe)
@@ -268,7 +279,7 @@ class UjiPutarTest {
                 if (frame.get() && posisi > lompatKe + 2000) break
                 if (latch.count == 0L) break
             }
-            Log.i("UjiPutar", "id=$id label=${c.label} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih waktuFrameMs=${System.currentTimeMillis() - t0}")
+            Log.i("UjiPutar", "id=$id label=${c.label} penyedia=${c.penyedia} frame=${frame.get()} posisi=$posisi trekTeks=$trekTeksTerpilih waktuFrameMs=${System.currentTimeMillis() - t0}")
             if (ujiKualitas && frame.get()) {
                 // Semua pilihan kualitas nyata sumber + Otomatis di panel,
                 // maksimal 1080p untuk semua judul.
@@ -295,3 +306,4 @@ class UjiPutarTest {
         assertTrue("tidak ada calon yang mengalir id=$id", berhasil)
     }
 }
+
