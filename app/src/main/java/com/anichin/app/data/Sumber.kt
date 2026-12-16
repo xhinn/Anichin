@@ -242,6 +242,7 @@ object Sumber {
             val terkumpulSumber = mutableListOf<Calon>()
             var sumberSelesai = 0
             var bersihSejak = 0L
+            var bersihApapunSejak = 0L
             val mulaiSumber = System.currentTimeMillis()
             while (sumberSelesai < semuaTugas.size) {
                 val adaBersih = terkumpulSumber.any { it.bersih && it.selaras && !it.dub }
@@ -256,11 +257,19 @@ object Sumber {
                 val penyediaBersih = terkumpulSumber
                     .filter { it.bersih && !it.dub }
                     .map { it.penyedia }.distinct().size
+                // Batas tunggu dipotong (pengguna 2026-12-17 01:56
+                // "Masih lambat memuat"): pintu cepat siap 0,2-0,5 dtk
+                // terukur, sumber utama 3-25 dtk; batas lama 7-8 dtk +
+                // validasi 6 dtk = memuat +-14 dtk walau calon bersih
+                // sudah di tangan. Calon yang akhirnya diputar sama,
+                // hanya menunggu lebih singkat; validasi segmen di
+                // jaringan HP + antrean sisa + cari ulang menjaga
+                // ganti jalur bila calon pertama mati.
                 val batas = when {
                     adaBersih && penyediaBersih >= 2 -> bersihSejak + 1200
-                    adaBersih -> mulaiSumber + 7000
+                    adaBersih -> bersihSejak + 2500
                     terkumpulSumber.any { it.bersih || it.subMenempel } ->
-                        mulaiSumber + 8000
+                        bersihApapunSejak + 3000
                     else -> mulaiSumber + 15000
                 }
                 val sisa = batas - System.currentTimeMillis()
@@ -271,6 +280,9 @@ object Sumber {
                 if (bersihSejak == 0L &&
                     terkumpulSumber.any { it.bersih && it.selaras && !it.dub })
                     bersihSejak = System.currentTimeMillis()
+                if (bersihApapunSejak == 0L &&
+                    terkumpulSumber.any { it.bersih && !it.dub })
+                    bersihApapunSejak = System.currentTimeMillis()
                 if (terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
                     terkumpulSumber.filter { it.bersih && !it.dub }
                         .map { it.penyedia }.distinct().size >= 2 &&
@@ -301,7 +313,7 @@ object Sumber {
             while (terkumpul.size < 6 && terkumpul.size < unik.size) {
                 val batas = when {
                     terkumpul.isEmpty() -> mulai + 12000
-                    terkumpul.none { !it.dub && it.selaras } -> mulai + 6000
+                    terkumpul.none { !it.dub && it.selaras } -> mulai + 3000
                     else -> mulai + 2500
                 }
                 val sisa = batas - System.currentTimeMillis()
@@ -313,6 +325,12 @@ object Sumber {
                 // Menunggu calon ke-3/4 hanya menambah memuat.
                 if (terkumpul.size >= 2 && terkumpul.any {
                         !it.dub && it.selaras && !it.subMenempel }) break
+                // Satu calon selaras lolos validasi segmen di jaringan
+                // HP dan sudah 1,5 dtk: cukup untuk mulai, cadangan
+                // menyusul dari antrean sisa. Menunggu calon kedua
+                // hanya menambah memuat.
+                if (terkumpul.any { !it.dub && it.selaras && !it.subMenempel } &&
+                    System.currentTimeMillis() - mulai >= 1500) break
             }
             terkumpul
         } finally { lingkupValidasi.cancel() }
@@ -529,6 +547,52 @@ object Sumber {
         return hasil
     }
 
+
+    /**
+     * Bukti selaras per episode untuk pintu cepat: timing cue VTT
+     * Inggris calon dibandingkan cue VTT Indonesia katalog (timing
+     * warisan sub asal). Selisih median kecil + sebaran kecil =
+     * timeline calon sama dengan asal sub, geserSubMs = selisih itu.
+     * Tanpa bukti ini calon pintu cepat selaras=false dan aplikasi
+     * menunggu sumber utama 3-25 dtk walau calon bersih siap
+     * 0,2-0,5 dtk (akar lambat memuat, pengguna 2026-12-17).
+     * Gagal/tidak cocok = null, calon tetap cadangan tidak selaras.
+     */
+    private fun buktikanSelaras(id: Int, episode: Int,
+                                subs: List<SubBerkas>): Long? {
+        val en = subs.firstOrNull { it.lang == "en" }?.url ?: return null
+        fun cueMs(vtt: String): List<Long> =
+            Regex("""(\d+):(\d{2}):(\d{2})[.,](\d{3})\s*-->""")
+                .findAll(vtt).map {
+                    val (h, m, d, ms) = it.destructured
+                    ((h.toLong() * 60 + m.toLong()) * 60 + d.toLong()) * 1000 +
+                        ms.toLong()
+                }.toList()
+        val klien = Katalog.http.newBuilder()
+            .callTimeout(4, TimeUnit.SECONDS).build()
+        fun ambil(url: String): String? = runCatching {
+            klien.newCall(Request.Builder().url(url)
+                .header("User-Agent", UA).build()).execute().use { r ->
+                    if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull()
+        val isiId = Katalog.isiSubIndonesia(id, episode)
+            ?: ambil("https://anichin-23w.pages.dev/sub/$id/$episode.vtt")
+            ?: return null
+        val isiEn = ambil(en) ?: return null
+        val cueId = cueMs(isiId); val cueEn = cueMs(isiEn)
+        if (cueId.size < 20 || cueEn.size < 20) return null
+        // Jumlah cue jauh beda = trek lain (tanda/karaoke), bukan dialog sama.
+        val rasio = cueEn.size.toDouble() / cueId.size
+        if (rasio < 0.85 || rasio > 1.18) return null
+        val n = minOf(cueId.size, cueEn.size)
+        val selisih = (0 until n).map { cueEn[it] - cueId[it] }.sorted()
+        val median = selisih[n / 2]
+        if (kotlin.math.abs(median) > 600) return null
+        val sebaran = selisih.count {
+            kotlin.math.abs(it - median) <= 800 }.toDouble() / n
+        return if (sebaran >= 0.75) median else null
+    }
+
     /**
      * Calon pintu cepat ketiga (megaplay): HLS + VTT Inggris terpisah,
      * frame detik dialog bersih dan selarasan audio-sub katalog lolos
@@ -595,11 +659,12 @@ object Sumber {
         }
         val bersih = subs.any { it.lang == "en" } &&
             (!donghua || "megaplay" in bersihTambahan)
+        val geser = if (bersih) buktikanSelaras(id, episode, subs) else null
         return listOf(Calon(url, "$basis/", "Sub", subs = subs, dub = false,
             headers = mapOf("Referer" to "$basis/"),
             penyedia = "megaplay", server = "ani", bersih = bersih,
-            // Timeline per judul belum terukur; pilot bukan bukti semua.
-            cadangan = true, selaras = false))
+            geserSubMs = geser ?: 0L,
+            cadangan = true, selaras = geser != null))
     }
 
     /**
@@ -660,10 +725,12 @@ object Sumber {
             }
             val bersih = subs.any { it.lang == "en" || it.lang == "id" } &&
                 (!donghua || "anikage" in bersihTambahan)
+            val geser = if (bersih) buktikanSelaras(id, episode, subs) else null
             return listOf(Calon(url, "$basis/", "Sub", subs = subs, dub = false,
                 headers = mapOf("Referer" to "$basis/"),
                 penyedia = "anikage", server = prov, bersih = bersih,
-                cadangan = true, selaras = false))
+                geserSubMs = geser ?: 0L,
+                cadangan = true, selaras = geser != null))
         }
         return emptyList()
     }
@@ -1037,7 +1104,3 @@ object Sumber {
     }
 
 }
-
-
-
-
