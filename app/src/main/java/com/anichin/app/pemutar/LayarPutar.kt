@@ -87,6 +87,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import com.anichin.app.data.Calon
@@ -196,14 +197,10 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             .setSubtitleConfigurations(subs).build()
         // Semua header penyedia ikut (Referer + Origin); tanpa Origin
         // sebagian host segmen menjawab 403 walau master lolos.
-        val pabrik = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
-            // CDN segmen bisa mengalihkan https<->http; validasi OkHttp
-            // mengikuti alihan itu, pemutar wajib sama atau gagal total.
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(6000).setReadTimeoutMs(12000)
-            .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
+        // Kolam OkHttp bersama validasi/pra-ambil/pemutar (pola aplikasi
+        // matang): sambungan hangat dipakai ulang, alihan CDN diikuti.
+        val pabrik = Sumber.pabrikHttp(
+            c.headers.ifEmpty { mapOf("Referer" to c.referer) })
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
         // Pilihan kualitas tampil sejak awal dari varian master calon
@@ -221,7 +218,11 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
                 if (kualitasPilih > 0) 1080 else 720)
             .build()
         batasDiangkat = false
-        player.setMediaSource(DefaultMediaSourceFactory(Sumber.pabrikCache(pabrik)).createMediaSource(item), posisiAwal)
+        // Retry segmen maks 1x (pola aplikasi matang): retry sabar bawaan
+        // membuat layar diam di Memuat; galat cepat naik ke failover calon.
+        player.setMediaSource(DefaultMediaSourceFactory(Sumber.pabrikCache(pabrik))
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(1))
+            .createMediaSource(item), posisiAwal)
         player.prepare(); player.playWhenReady = true
         bingkai = false
     }
@@ -752,5 +753,6 @@ private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
             modifier = Modifier.size(16.dp).padding(start = 4.dp))
     }
 }
+
 
 
