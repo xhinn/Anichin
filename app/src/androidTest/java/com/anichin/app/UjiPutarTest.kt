@@ -151,11 +151,20 @@ class UjiPutarTest {
         // kickass sendiri mengalir sampai frame tampil.
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { Katalog.muat(ctx) }
-        for ((id, judul) in listOf(
-                52991 to "Frieren: Beyond Journey's End",
-                34572 to "Black Clover")) {
+        // Frieren balapan normal (kickass menang selaras geser 0);
+        // Black Clover pintu cepat selaras siap <1 dtk dan tenggang
+        // anti-lambat meninggalkan kickass yang butuh 3 permintaan
+        // berurutan (terbukti run 49884568428), jadi calonnya
+        // dibuktikan dengan penyedia lain ditolak, bukan dengan
+        // memperlambat balapan untuk semua judul.
+        for ((id, judul, tolak) in listOf(
+                Triple(52991, "Frieren: Beyond Journey's End",
+                    listOf("icarus")),
+                Triple(34572, "Black Clover",
+                    listOf("icarus", "anikoto", "megaplay", "vidtube",
+                        "anikage", "cadangan", "animekompi")))) {
             val calon = runBlocking { Sumber.calon(id, 1,
-                tolakPenyedia = listOf("icarus"), judulTeks = judul) }
+                tolakPenyedia = tolak, judulTeks = judul) }
             Log.i("UjiPutar", "kickass id=$id penyedia=${calon.map { it.penyedia }} " +
                 "selaras=${calon.map { it.selaras }}")
             val kick = calon.firstOrNull { it.penyedia == "kickass" }
@@ -172,16 +181,21 @@ class UjiPutarTest {
                 lengkap[0].kualitas.containsAll(listOf(1080, 720, 360)))
         }
         // Jalur kickass sendiri: tolak semua penyedia lain, frame
-        // Frieren ep1 wajib tampil dari CDN sumber kelima.
-        val subId = runBlocking { Katalog.subIndonesia(52991, 1) }
-        assertTrue("sub Indonesia Frieren belum ada", subId != null)
+        // Frieren+Black Clover ep1 wajib tampil dari CDN kelima.
+        val tolakSemua = listOf("icarus", "anikoto", "megaplay",
+            "vidtube", "anikage", "cadangan", "animekompi")
         var aktivitas: MainActivity? = null
         ActivityScenario.launch(MainActivity::class.java).use { sk ->
             sk.onActivity { aktivitas = it }
-            putar(ctx, 52991, 1, subId, aktivitas,
-                tolakPenyedia = listOf("icarus", "anikoto", "megaplay",
-                    "vidtube", "anikage", "cadangan", "animekompi"),
+            val subFrieren = runBlocking { Katalog.subIndonesia(52991, 1) }
+            assertTrue("sub Indonesia Frieren belum ada", subFrieren != null)
+            putar(ctx, 52991, 1, subFrieren, aktivitas,
+                tolakPenyedia = tolakSemua,
                 judulTeks = "Frieren: Beyond Journey's End")
+            val subBc = runBlocking { Katalog.subIndonesia(34572, 1) }
+            assertTrue("sub Indonesia Black Clover belum ada", subBc != null)
+            putar(ctx, 34572, 1, subBc, aktivitas,
+                tolakPenyedia = tolakSemua, judulTeks = "Black Clover")
         }
     }
 
