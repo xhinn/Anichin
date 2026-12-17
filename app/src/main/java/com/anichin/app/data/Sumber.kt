@@ -628,7 +628,7 @@ object Sumber {
             val penyiap = lingkupSumber.async {
                 withTimeoutOrNull(9000) {
                     mentahPenyiap(id, episode, donghua, kecualiHost,
-                        bersihTambahan, tolakPenyedia)
+                        bersihTambahan, tolakPenyedia) { kirimPertama(it) }
                 } ?: emptyList()
             }
             val anikage = lingkupSumber.async {
@@ -1293,7 +1293,8 @@ object Sumber {
                               donghua: Boolean,
                               kecualiHost: Set<String>,
                               bersihTambahan: List<String>,
-                              tolakPenyedia: List<String>): List<Calon> {
+                              tolakPenyedia: List<String>,
+                              onSiap: ((List<Calon>) -> Unit)? = null): List<Calon> {
         if ("megaplay" in tolakPenyedia) return emptyList()
         // HANYA SERVER (pengguna 2026-12-18): HP tidak ambil
         // langsung ke sumber mana pun. Semua platform penyiap
@@ -1302,10 +1303,15 @@ object Sumber {
             java.util.concurrent.CompletableFuture.supplyAsync {
                 val teks = ambilJsonServer(
                     "$basis/siapkan?id=$id&ep=$episode", 6000)
-                if (teks == null) emptyList()
-                else uraiCalonServer(teks, "penyiap", id, episode,
+                val hasil = if (teks == null) emptyList()
+                else uraiCalonServer(teks, basis, id, episode,
                     donghua, kecualiHost, bersihTambahan,
                     tolakPenyedia)
+                // Platform pertama yang siap langsung diputar:
+                // menunggu platform lambat (flatMap get) menahan
+                // frame pertama semua judul (2026-12-18).
+                if (hasil.isNotEmpty()) runCatching { onSiap?.invoke(hasil) }
+                hasil
             }
         }
         return tugas.flatMap {
@@ -1359,6 +1365,8 @@ object Sumber {
                 continue
             if (runCatching { java.net.URI(url).host }.getOrNull()
                     in kecualiHost) continue
+            if (runCatching { java.net.URI(server).host }.getOrNull()
+                    in kecualiHost) continue
             val referer = c.optString("referer")
                 .takeIf { it.startsWith("https://") }
                 ?: if (penyedia == "vidtube") Katalog.basisVidtube + "/"
@@ -1382,13 +1390,24 @@ object Sumber {
                 (!donghua || penyedia in bersihTambahan ||
                     "megaplay" in bersihTambahan)
             if (!bersih) continue
-            mentah += Calon(url, referer, "Sub", subs = subs,
+            // Segmen lewat proksi server yang sama (hanya server,
+            // pengguna 2026-12-18): HP hanya bicara pages.dev yang
+            // sudah terbukti terjangkau katalog di 4G-nya; CDN
+            // segmen diambil server. Berlaku semua judul.
+            val urlPutar = "$server/putar?u=" +
+                URLEncoder.encode(url, "UTF-8") + "&r=" +
+                URLEncoder.encode(referer, "UTF-8")
+            mentah += Calon(urlPutar, referer, "Sub", subs = subs,
                 dub = false, headers = mapOf("Referer" to referer),
                 penyedia = penyedia, server = server, bersih = true,
-                cadangan = true, selaras = false)
+                cadangan = true, selaras = c.optBoolean("selaras"),
+                geserSubMs = c.optLong("geserSubMs"))
         }
         if (mentah.isEmpty()) return emptyList()
-        // Bukti selaras SEKALI per episode, bukan per calon:
+        // Selaras sudah dibuktikan server (cue EN vs ID di server,
+        // HP tidak unduh VTT sebelum frame pertama): pakai itu.
+        if (mentah.any { it.selaras }) return mentah
+        // Server lama tanpa bukti: bukti selaras SEKALI per episode:
         // vidtube+megaplay satu keluarga timeline dan trek
         // Inggrisnya identik, jadi geser calon pertama berlaku
         // keduanya. Cara lama mengunduh VTT EN+ID 4x di HP
