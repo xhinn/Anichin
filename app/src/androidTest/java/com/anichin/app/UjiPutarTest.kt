@@ -122,8 +122,17 @@ class UjiPutarTest {
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             assertTrue("Sedang Tren tidak tampil",
                 device.wait(Until.hasObject(By.text("Sedang Tren")), 60000))
-            assertTrue("Donghua tidak tampil",
-                device.wait(Until.hasObject(By.text("Donghua")), 30000))
+            // Hero sinematik v3 memenuhi layar: Donghua tepat di bawah
+            // Sedang Tren, tetapi baru terkomposisi sesudah digulir.
+            var donghuaTampil = device.wait(Until.hasObject(By.text("Donghua")), 5000)
+            var gulir = 0
+            while (!donghuaTampil && gulir < 4) {
+                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
+                    device.displayWidth / 2, device.displayHeight / 4, 20)
+                donghuaTampil = device.wait(Until.hasObject(By.text("Donghua")), 5000)
+                gulir++
+            }
+            assertTrue("Donghua tidak tampil", donghuaTampil)
             Log.i("UjiPutar", "beranda penuh tren+donghua tampil")
         }
 
