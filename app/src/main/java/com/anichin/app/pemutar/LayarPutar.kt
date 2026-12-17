@@ -2,6 +2,8 @@ package com.anichin.app.pemutar
 
 import androidx.activity.compose.BackHandler
 import com.anichin.app.data.AniList
+import com.anichin.app.data.DebugWaktu // DEBUG-WAKTU
+import com.anichin.app.data.PanelDebugWaktu // DEBUG-WAKTU
 
 import android.app.Activity
 import androidx.activity.ComponentActivity
@@ -425,6 +427,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         player.setMediaSource(DefaultMediaSourceFactory(pabrikPlaylist)
             .setLoadErrorHandlingPolicy(kebijakanGalatPutar())
             .createMediaSource(item), posisiAwal)
+        DebugWaktu.prepare() // DEBUG-WAKTU
         player.prepare()
         player.playWhenReady = siklus?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
         bingkai = false
@@ -559,6 +562,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     }
 
     LaunchedEffect(judul.id, episode) {
+        DebugWaktu.masuk(judul.id, episode) // DEBUG-WAKTU
         memuat = true; gagal = false; indeks = 0
         // Posisi tersimpan + durasi katalog tampil seketika, bukan 0:00/0:00.
         posisi = Simpanan.progresJudul(ctx, judul.id)
@@ -614,6 +618,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                                 calon = pertama + calon.filter { c ->
                                     pertama.none { it.url == c.url } }
                                 indeks = 0; memuat = false
+                                DebugWaktu.calonTiba(calon[0].penyedia, calon[0].selaras) // DEBUG-WAKTU
                                 android.util.Log.i("AnichinPutar",
                                     "calonPertama langsung penyedia=${calon[0].penyedia} " +
                                     "bersih=${calon[0].bersih} selaras=${calon[0].selaras}")
@@ -627,6 +632,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         } else if (daftarPenuh.isEmpty()) { gagal = true; memuat = false }
         else {
             calon = daftarPenuh
+            DebugWaktu.calonTiba(calon[0].penyedia, calon[0].selaras) // DEBUG-WAKTU
             siapkan(calon[0], awal)
             memuat = false
         }
@@ -764,6 +770,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             override fun onIsPlayingChanged(p: Boolean) { main = p }
             override fun onPlayWhenReadyChanged(p: Boolean, alasan: Int) { ingin = p }
             override fun onRenderedFirstFrame() {
+                DebugWaktu.framePertama() // DEBUG-WAKTU
                 bingkai = true; gagal = false; memuat = false
                 // Frame pertama = host terbukti sehat di jaringan HP
                 // ini; catat lokal sekali per calon (QoE Media3).
@@ -781,6 +788,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 kualitasAda = (Kualitas.lebur(calon) + Kualitas.tersedia(player))
                     .distinct().sortedDescending()
                 kualitasJalan = Kualitas.terpilih(player)
+                DebugWaktu.kualitasJalan(kualitasJalan) // DEBUG-WAKTU
                 if (kualitasManual && kualitasPilih > 0) {
                     // Jalur kini tidak punya ember pilihan (bawaan 720p):
                     // pindah sekali ke calon yang punya, kalau tidak ada
@@ -805,6 +813,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 gantiCalon(indeks + 1)
             }
             override fun onPlaybackStateChanged(state: Int) {
+                // DEBUG-WAKTU
+                if (state == Player.STATE_BUFFERING) DebugWaktu.buffering()
+                if (state == Player.STATE_READY) DebugWaktu.siap()
                 if (state == Player.STATE_ENDED && Simpanan.pengaturan(ctx, "otomatis"))
                     judul.episodeSesudah(episode)?.let(onEpisode)
             }
@@ -986,6 +997,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             Box(Modifier.fillMaxSize().clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null) { tampil = !tampil; ketukan++ })
+            // DEBUG-WAKTU: panel deteksi, ketuk untuk sembunyi.
+            PanelDebugWaktu(Modifier.align(Alignment.TopStart)
+                .padding(start = 8.dp, top = 48.dp))
             if (cincin && sibuk)
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp),
                     color = Putih, strokeWidth = 2.dp)
