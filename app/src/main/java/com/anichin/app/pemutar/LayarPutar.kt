@@ -839,7 +839,12 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat &&
                 player.bufferedPosition <= 0) {
                 macetSejak += 500
-                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true) }
+                if (macetSejak >= 10000) { macetSejak = 0
+                    // Tanpa frame 10 dtk = host terbukti tidak
+                    // mengirim byte: blacklist supaya cari ulang
+                    // tidak mengembalikan host yang sama (donghua
+                    // Hitori gagal 0:00, 2026-12-17).
+                    gantiCalon(indeks + 1, blacklist = true, lompatKeluarga = true) }
             } else macetSejak = 0
             // Macet di tengah (buffering 10 dtk, posisi tidak maju):
             // ganti jalur otomatis, penonton tidak menunggu host mati.
@@ -1297,3 +1302,4 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
