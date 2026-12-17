@@ -447,10 +447,13 @@ object Sumber {
                       cadanganEpisode: List<Int> = emptyList(),
                       judulTeks: String = "", donghua: Boolean = false,
                       tungguSemua: Boolean = false,
+                      dariPraAmbil: Boolean = false,
                       onPertama: ((List<Calon>) -> Unit)? = null): List<Calon> {
         // Ketuk Putar nyata: antre pra-ambil spekulatif berhenti,
         // bandwidth penuh untuk episode yang benar-benar diputar.
-        if (onPertama != null) antrePra?.cancel()
+        // Pra-ambil sendiri memakai onPertama untuk hangatkan dini
+        // dan tidak boleh membatalkan antreannya sendiri.
+        if (onPertama != null && !dariPraAmbil) antrePra?.cancel()
         if (paksaSegar || tungguSemua || kecualiHost.isNotEmpty())
             return cariCalon(id, episode, kecualiHost, paksaSegar, cadanganId,
                 cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
@@ -1324,11 +1327,32 @@ object Sumber {
     private fun ambilJsonServer(url: String, batasMs: Long): String? {
         val klien = Katalog.http.newBuilder()
             .callTimeout(batasMs, TimeUnit.MILLISECONDS).build()
+        val t0 = System.currentTimeMillis() // DEBUG-WAKTU
         return runCatching {
             klien.newCall(Request.Builder().url(url)
                 .header("User-Agent", UA).build()).execute().use { r ->
+                // DEBUG-WAKTU: durasi /siapkan + cache/kerja server.
+                DebugWaktu.siapkanTiba(System.currentTimeMillis() - t0,
+                    r.header("X-Cache") ?: "", r.header("X-Ms") ?: "")
                 if (r.isSuccessful) r.body?.string() else null }
         }.getOrNull()
+    }
+
+    /** Minta server penyiap menghangatkan episode ini (calon +
+     *  playlist masuk cache server) selagi penonton di Detail.
+     *  Lepas-tangan: gagal diam, pra-ambil HP tetap jalan. */
+    fun hangatkanServer(id: Int, episode: Int) {
+        val basis = Katalog.daftarPenyiap.firstOrNull() ?: return
+        lingkupBersama.launch(Dispatchers.IO) {
+            runCatching {
+                Katalog.http.newBuilder()
+                    .callTimeout(20, TimeUnit.SECONDS).build()
+                    .newCall(Request.Builder()
+                        .url("$basis/hangatkan?daftar=$id:$episode")
+                        .header("User-Agent", UA).build())
+                    .execute().use { it.body?.string() }
+            }
+        }
     }
 
     /**
@@ -2430,11 +2454,15 @@ object Sumber {
         // Detail: sub tidak memblokir pintu cepat.
         val lingkupPra = CoroutineScope(Dispatchers.IO + SupervisorJob())
         lingkupPra.async { runCatching { Katalog.subIndonesia(id, episode) } }
-        val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
-            bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
-            cadanganEpisode = cadanganEpisode, judulTeks = judulTeks,
-            donghua = donghua).firstOrNull() }.getOrNull() ?: return
-        withContext(Dispatchers.IO) {
+        // Hangatkan playlist+segmen sejak calon bersih+selaras
+        // pertama tiba, jangan tunggu daftar penuh calon()
+        // (balapan+validasi bisa 2,5 dtk sesudah calon pertama):
+        // ketuk Putar cepat sesudah Detail dibuka tetap frame
+        // dari playlist lokal. Sekali saja per pra-ambil.
+        val sudahHangat = java.util.concurrent.atomic.AtomicBoolean(false)
+        suspend fun hangatkanCalon(teratas: Calon) {
+            if (!sudahHangat.compareAndSet(false, true)) return
+            withContext(Dispatchers.IO) {
             runCatching {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
                 fun teks(url: String): String =
@@ -2481,7 +2509,17 @@ object Sumber {
                     }
                 }
             }
+            }
         }
+        val teratas = runCatching { calon(id, episode, cadanganId = cadanganId, cadanganRute = cadanganRute,
+            bersihTambahan = bersihTambahan, tolakPenyedia = tolakPenyedia,
+            cadanganEpisode = cadanganEpisode, judulTeks = judulTeks,
+            donghua = donghua, dariPraAmbil = true,
+            onPertama = { daftar ->
+                daftar.firstOrNull()?.let { c ->
+                    lingkupPra.launch { hangatkanCalon(c) } }
+            }).firstOrNull() }.getOrNull() ?: return
+        hangatkanCalon(teratas)
     }
 
 }
