@@ -1,0 +1,163 @@
+package com.anichin.app.data
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * ALAT DETEKSI WAKTU (DEBUG, permintaan pengguna 2026-12-18):
+ * mengukur tahap ketuk Putar -> frame pertama tampil di HP ini,
+ * supaya penyebab belum-1-detik terlihat angka, bukan tebakan.
+ *
+ * CARA MENCABUT SAAT RILIS: ubah AKTIF=false di bawah (panel dan
+ * pencatatan mati), atau hapus berkas ini + semua baris berpenanda
+ * "DEBUG-WAKTU" di LayarPutar/LayarDetail/Sumber. Tidak ada URL,
+ * token, atau alamat server yang ditampilkan; nama penyedia hanya
+ * di panel debug ini atas permintaan pengguna sendiri.
+ */
+object DebugWaktu {
+    const val AKTIF = true
+
+    // Naik tiap pencatatan supaya panel Compose menggambar ulang.
+    private val versi = mutableIntStateOf(0)
+
+    @Volatile private var ketukPada = 0L
+    @Volatile private var masukPada = 0L
+    @Volatile private var calonPada = 0L
+    @Volatile private var preparePada = 0L
+    @Volatile private var bufferingPada = 0L
+    @Volatile private var framePada = 0L
+    @Volatile private var siapPada = 0L
+    @Volatile private var siapkanMs = -1L
+    @Volatile private var siapkanCache = ""
+    @Volatile private var siapkanServerMs = ""
+    @Volatile private var jumlahBuffering = 0
+    @Volatile private var kualitas = 0
+    @Volatile private var penyedia = ""
+    @Volatile private var selaras = false
+    @Volatile private var judulId = 0
+    @Volatile private var episode = 0
+
+    private fun sekarang() = System.currentTimeMillis()
+    private fun sentuh() { versi.intValue++ }
+
+    /** Ketuk Putar/episode di Detail (titik nol pengukuran). */
+    fun ketuk() {
+        if (!AKTIF) return
+        ketukPada = sekarang()
+        masukPada = 0; calonPada = 0; preparePada = 0
+        bufferingPada = 0; framePada = 0; siapPada = 0
+        siapkanMs = -1; siapkanCache = ""; siapkanServerMs = ""
+        jumlahBuffering = 0; kualitas = 0; penyedia = ""
+        sentuh()
+    }
+
+    /** Layar pemutar mulai bekerja untuk episode ini. */
+    fun masuk(id: Int, ep: Int) {
+        if (!AKTIF) return
+        // Episode berikut/ganti episode tanpa ketuk Detail:
+        // titik nol = masuk pemutar.
+        if (judulId != id || episode != ep ||
+            sekarang() - ketukPada > 30_000) ketuk()
+        judulId = id; episode = ep
+        masukPada = sekarang()
+        sentuh()
+    }
+
+    /** Jawaban /siapkan server tiba (durasi + cache server). */
+    fun siapkanTiba(ms: Long, cache: String, serverMs: String) {
+        if (!AKTIF) return
+        siapkanMs = ms; siapkanCache = cache; siapkanServerMs = serverMs
+        sentuh()
+    }
+
+    /** Calon bersih pertama diterima pemutar. */
+    fun calonTiba(namaPenyedia: String, terbuktiSelaras: Boolean) {
+        if (!AKTIF || calonPada > 0) return
+        calonPada = sekarang(); penyedia = namaPenyedia
+        selaras = terbuktiSelaras
+        sentuh()
+    }
+
+    /** ExoPlayer prepare() dipanggil. */
+    fun prepare() {
+        if (!AKTIF || preparePada > 0) return
+        preparePada = sekarang(); sentuh()
+    }
+
+    fun buffering() {
+        if (!AKTIF) return
+        jumlahBuffering++
+        if (bufferingPada == 0L) bufferingPada = sekarang()
+        sentuh()
+    }
+
+    fun framePertama() {
+        if (!AKTIF || framePada > 0) return
+        framePada = sekarang(); sentuh()
+    }
+
+    fun siap() {
+        if (!AKTIF || siapPada > 0) return
+        siapPada = sekarang(); sentuh()
+    }
+
+    fun kualitasJalan(tinggi: Int) {
+        if (!AKTIF || tinggi <= 0 || tinggi == kualitas) return
+        kualitas = tinggi; sentuh()
+    }
+
+    private fun rel(pada: Long): String =
+        if (pada <= 0 || ketukPada <= 0) "-" else "${pada - ketukPada}ms"
+
+    fun baris(): List<String> {
+        versi.intValue // baca supaya recompose saat berubah
+        val total = if (framePada > 0 && ketukPada > 0)
+            "${framePada - ketukPada}ms" else "..."
+        return listOf(
+            "DEBUG WAKTU total=$total",
+            "masuk pemutar ${rel(masukPada)}",
+            "siapkan server " +
+                (if (siapkanMs >= 0) "${siapkanMs}ms" else "-") +
+                (if (siapkanCache.isNotBlank()) " cache=$siapkanCache" else "") +
+                (if (siapkanServerMs.isNotBlank()) " kerjaServer=${siapkanServerMs}ms" else ""),
+            "calon tiba ${rel(calonPada)} $penyedia selaras=$selaras",
+            "prepare ${rel(preparePada)}",
+            "buffering1 ${rel(bufferingPada)} x$jumlahBuffering",
+            "frame1 ${rel(framePada)} siap ${rel(siapPada)}",
+            "kualitas ${if (kualitas > 0) "${kualitas}p" else "-"} ep$episode",
+        )
+    }
+}
+
+/** Panel debug kecil di pojok pemutar; ketuk = sembunyi/tampil. */
+@Composable
+fun PanelDebugWaktu(modifier: Modifier = Modifier) {
+    if (!DebugWaktu.AKTIF) return
+    var tampil by remember { mutableStateOf(true) }
+    Box(modifier.clip(RoundedCornerShape(8.dp))
+        .background(Color(0xCC000000))
+        .clickable { tampil = !tampil }
+        .padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Text(
+            if (tampil) DebugWaktu.baris().joinToString("\n")
+            else "DEBUG",
+            color = Color(0xFF7CFC9A), fontSize = 10.sp,
+            lineHeight = 13.sp, fontFamily = FontFamily.Monospace)
+    }
+}
