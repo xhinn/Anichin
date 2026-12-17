@@ -48,13 +48,10 @@ object Katalog {
     // pernah ditampilkan. Alamat dari aturan Pages kunci
     // "rajadonghua".
     @Volatile var basisRajadonghua = "https://rajadonghua.com"
-    // Cache tautan statis pintu cepat disiapkan server
-    // (2026-12-17): alamat bisa diganti lewat aturan Pages
-    // kunci "tautan" bila proyeknya pindah.
-    @Volatile var basisTautan = "https://anichin-tautan.pages.dev"
-    // Penyiap tautan gabungan platform (2026-12-17): server kecil
-    // menyiapkan calon pintu cepat saat episode dingin (belum ada
-    // di cache statis), jawaban di-cache di edge servernya.
+    // Server penyiap gabungan langsung (pengguna 2026-12-18:
+    // "buang cache, pasang server gabungan langsung"): tanpa
+    // cache tautan. Server kecil menyiapkan calon pintu cepat
+    // saat episode diketuk, jawaban di-cache di edge servernya.
     // Daftar urut failover dari aturan Pages kunci "penyiap"
     // (array alamat https); platform baru ditambah/diurutkan/
     // dimatikan (array kosong) tanpa APK baru. Bawaan di bawah
@@ -108,7 +105,6 @@ object Katalog {
                             o.optString("shikai").takeIf { v -> v.startsWith("https://") }?.let { v -> basisShikai = v.trimEnd('/') }
                             o.optString("nekowatch").takeIf { v -> v.startsWith("https://") }?.let { v -> basisNekowatch = v.trimEnd('/') }
                             o.optString("rajadonghua").takeIf { v -> v.startsWith("https://") }?.let { v -> basisRajadonghua = v.trimEnd('/') }
-                            o.optString("tautan").takeIf { v -> v.startsWith("https://") }?.let { v -> basisTautan = v.trimEnd('/') }
                             // Daftar penyiap gabungan: array alamat
                             // https berurutan (failover), atau satu
                             // string. Array kosong = penyiap mati.

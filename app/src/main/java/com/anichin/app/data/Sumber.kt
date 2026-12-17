@@ -586,27 +586,17 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            // Cache tautan statis disiapkan server dari pintu cepat
-            // yang sama (2026-12-17): satu GET berkas kecil mengganti
-            // embed+getSources+dekripsi pintu cepat. Paralel dengan
-            // balapan 9 sumber, batas ambil 1,2 dtk di dalam
-            // mentahTautanStatis; gagal/404/basi diam-diam dan
-            // balapan lama jalan utuh sebagai cadangan.
-            val statis = lingkupSumber.async {
-                withTimeoutOrNull(8000) {
-                    mentahTautanStatis(id, episode, donghua, kecualiHost,
-                        bersihTambahan, tolakPenyedia)
-                } ?: emptyList()
-            }
-            // Penyiap tautan gabungan platform (2026-12-17):
-            // episode dingin yang belum ada di cache statis
-            // disiapkan server (jawaban di-cache di edge-nya),
-            // format calon sama persis statis dan gerbang HP
-            // yang sama persis. Paralel dengan statis + balapan
+            // Server penyiap gabungan langsung (pengguna
+            // 2026-12-18: buang cache tautan, pasang
+            // server gabungan langsung): calon pintu cepat
+            // disiapkan server saat episode diketuk (jawaban
+            // di-cache di edge-nya), gerbang HP sama persis
+            // calon pintu cepat hidup. Paralel dengan balapan
             // 9 sumber, tidak pernah menghalangi: calon bersih+
             // selaras dari mana pun tiba langsung diputar lewat
             // kirimPertama. Failover urut daftar aturan Pages,
             // timeout pendek per platform di mentahPenyiap.
+            // Server gagal = HP cadangan penuh (9 sumber utuh).
             val penyiap = lingkupSumber.async {
                 withTimeoutOrNull(9000) {
                     mentahPenyiap(id, episode, donghua, kecualiHost,
@@ -664,7 +654,7 @@ object Sumber {
                         kecualiHost, bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, statis, penyiap, anikage, kickass, shikai, strmcx, rajadonghua)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, penyiap, anikage, kickass, shikai, strmcx, rajadonghua)
             val mulaiTugas = System.currentTimeMillis()
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
@@ -673,7 +663,7 @@ object Sumber {
                     // Ukur kecepatan tiap penyedia di HP ini: dipakai
                     // urutan calon dan penentuan pintu cepat.
                     catatLatensiHasil(
-                        hasilTugas.filter { it.server != "statis" && it.server != "penyiap" },
+                        hasilTugas.filter { it.server != "penyiap" },
                         System.currentTimeMillis() - mulaiTugas)
                     kanalSumber.trySend(hasilTugas)
                 }
@@ -1218,35 +1208,16 @@ object Sumber {
     }
 
     /**
-     * Calon dari cache tautan statis: berkas kecil disiapkan server
-     * dari pintu cepat vidtube/megaplay yang sama (terbukti tidak
-     * terkunci IP, segmen diambil IP lain 99-829 ms, 2026-12-17).
-     * Batas ambil 1,2 dtk; gagal/404/basi = kosong, balapan
-     * 9 sumber + penyiap jalan utuh. Gerbang di uraiCalonServer.
-     */
-    private fun mentahTautanStatis(id: Int, episode: Int,
-                                   donghua: Boolean,
-                                   kecualiHost: Set<String>,
-                                   bersihTambahan: List<String>,
-                                   tolakPenyedia: List<String>): List<Calon> {
-        if ("megaplay" in tolakPenyedia) return emptyList()
-        val teks = ambilJsonServer(
-            "${Katalog.basisTautan}/tautan/$id-$episode.json", 1200)
-            ?: return emptyList()
-        return uraiCalonServer(teks, "statis", id, episode, donghua,
-            kecualiHost, bersihTambahan, tolakPenyedia)
-    }
-
-    /**
-     * Calon dari penyiap tautan gabungan platform (2026-12-17):
-     * GET {basis}/siapkan?id=&ep= per platform berurutan sesuai
+     * Calon dari server penyiap gabungan langsung (pengguna
+     * 2026-12-18: tanpa cache tautan): GET
+     * {basis}/siapkan?id=&ep= per platform berurutan sesuai
      * daftar aturan Pages (Katalog.daftarPenyiap), timeout pendek
      * 2,5 dtk per platform supaya platform lambat tidak menunda
-     * (tugas ini sendiri paralel, tidak menghalangi statis/HP).
+     * (tugas ini sendiri paralel, tidak menghalangi balapan HP).
      * Platform pertama yang memberi calon bersih dipakai, sisanya
-     * tidak diketuk (hemat kuota gabungan). Format jawaban sama
-     * persis cache statis dan gerbang HP sama persis di
-     * uraiCalonServer: calon server tidak memintas tolakPenyedia,
+     * tidak diketuk (hemat kuota gabungan). Gerbang HP sama
+     * persis calon pintu cepat hidup di uraiCalonServer: calon
+     * server tidak memintas tolakPenyedia,
      * donghua bersihTambahan, trek Inggris, maupun selaras
      * sub-audio. Semua gagal = kosong, HP cadangan penuh.
      */
@@ -1277,8 +1248,8 @@ object Sumber {
     }
 
     /**
-     * Urai calon format server (cache statis + penyiap gabungan,
-     * format identik). Diperlakukan PERSIS calon pintu cepat:
+     * Urai calon format server penyiap gabungan langsung.
+     * Diperlakukan PERSIS calon pintu cepat:
      * penolakan katalog untuk satu pintu berlaku keduanya,
      * donghua hanya bersih bila bersihTambahan memuat
      * penyedia/megaplay, bersih hanya bila trek Inggris ada,
