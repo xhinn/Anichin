@@ -356,7 +356,11 @@ object Sumber {
             Katalog.basisAnikageProxy, Katalog.basisKickass,
             Katalog.basisShikai, Katalog.basisNekowatch,
             Katalog.basisRajadonghua, Katalog.PAGES,
-            "https://graphql.anilist.co").distinct()
+            "https://graphql.anilist.co")
+            // Host penyiap ikut dihangatkan: hanya-server membuat
+            // permintaan pertama ke Altare/CF membayar DNS+TLS
+            // penuh di 4G bila tidak dipanaskan sejak Beranda.
+            .plus(Katalog.daftarPenyiap).distinct()
         basis.forEach { b ->
             lingkupBersama.launch {
                 runCatching {
@@ -529,7 +533,12 @@ object Sumber {
         if (!paksaSegar && !tungguSemua && kecualiHost.isEmpty())
             synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
-                ?.let { return@withContext it.second }
+                ?.let {
+                    // Cache hit wajib kirim dini juga: tanpa ini
+                    // pemutar menunggu daftar penuh dan kehilangan
+                    // frame pertama cepat pra-ambil Detail.
+                    kirimPertama(it.second, paksa = true)
+                    return@withContext it.second }
         }
         // Calon persisten antar-restart: validasi segmen pertama
         // calon teratas (batas 3 dtk) sebelum dipakai. Lolos =
@@ -1379,14 +1388,23 @@ object Sumber {
                 cadangan = true, selaras = false)
         }
         if (mentah.isEmpty()) return emptyList()
-        // Bukti selaras tiap calon paralel, gerbang yang sama
-        // persis pintu cepat hidup; tanpa bukti selaras=false.
-        val geserSemua = mentah.map { c ->
+        // Bukti selaras SEKALI per episode, bukan per calon:
+        // vidtube+megaplay satu keluarga timeline dan trek
+        // Inggrisnya identik, jadi geser calon pertama berlaku
+        // keduanya. Cara lama mengunduh VTT EN+ID 4x di HP
+        // (2 platform x 2 calon) sebelum calon boleh dikirim;
+        // server hangat 32 ms kalah oleh unduhan VTT 4G dan
+        // Solo S2 ep1 macet 0:00 (pengguna 2026-12-18).
+        // Batas keras 1,5 dtk: lewat batas calon tetap kembali
+        // selaras=false dan jalur paksa memutarnya, bukti
+        // lambat tidak boleh menahan frame pertama.
+        val geser = runCatching {
             java.util.concurrent.CompletableFuture.supplyAsync {
-                buktikanSelaras(id, episode, c.subs, c.headers) }
-        }.map { runCatching { it.get() }.getOrNull() }
-        return mentah.mapIndexed { i, c ->
-            val geser = geserSemua[i]
+                buktikanSelaras(id, episode, mentah.first().subs,
+                    mentah.first().headers) }
+                .get(1500, TimeUnit.MILLISECONDS)
+        }.getOrNull()
+        return mentah.map { c ->
             c.copy(geserSubMs = geser ?: 0L, selaras = geser != null)
         }
     }

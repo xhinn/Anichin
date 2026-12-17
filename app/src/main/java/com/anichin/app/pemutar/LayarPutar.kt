@@ -884,8 +884,12 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // Batas 6 detik lama membuang calon sehat di 4G lambat
             // sebelum frame pertama sempat tiba, lalu semua calon
             // habis bergiliran dan layar gagal total (2026-12-17).
-            if (!bingkai && calon.isNotEmpty() && !gagal && !memuat &&
-                player.bufferedPosition <= 0) {
+            // Tanpa frame 10 dtk = ganti calon berapa pun
+            // bufferedPosition: buffer sempat maju sedikit
+            // tanpa frame pernah tampil membuat watchdog lama
+            // tidak pernah jalan dan layar 0:00 sampai tenggat
+            // total 45 dtk (Solo S2 ep1, pengguna 2026-12-18).
+            if (!bingkai && calon.isNotEmpty() && !gagal && !memuat) {
                 macetSejak += 500
                 if (macetSejak >= 10000) { macetSejak = 0
                     // Tanpa frame 10 dtk = host terbukti tidak

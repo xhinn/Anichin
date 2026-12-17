@@ -57,8 +57,12 @@ object Katalog {
     // dimatikan (array kosong) tanpa APK baru. Bawaan di bawah
     // dipakai bila aturan belum memuat kuncinya. HP tetap
     // cadangan penuh: penyiap gagal = balapan 9 sumber jalan.
+    // Altare utama + Cloudflare failover sebagai bawaan:
+    // aturan.json tidak disimpan, sekali gagal diambil di 4G
+    // HP tidak pernah menanya Altare (Solo macet 2026-12-18).
     @Volatile var daftarPenyiap: List<String> =
-        listOf("https://anichin-penyiap.pages.dev")
+        listOf("https://anichin-altare.pages.dev",
+            "https://anichin-penyiap.pages.dev")
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
