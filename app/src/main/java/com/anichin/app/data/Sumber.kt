@@ -72,8 +72,11 @@ object Sumber {
     // Menghitungnya dua sumber membuat macet vidtube pindah ke
     // megaplay dengan masalah gudang yang sama (tangkapan layar
     // pengguna 2026-12-17 17:35, berlaku semua judul).
-    fun keluarga(penyedia: String): String =
-        if (penyedia in PINTU_CEPAT) "pintu-cepat" else penyedia
+    fun keluarga(penyedia: String): String = when (penyedia) {
+        in PINTU_CEPAT, "anikoto" -> "pintu-cepat" // anikoto = gudang megaplay
+        "kickass", "kickassanime" -> "kickass"
+        else -> penyedia
+    }
 
     /**
      * Indeks calon pertama dari keluarga gudang BERBEDA sesudah
@@ -1295,14 +1298,13 @@ object Sumber {
                               bersihTambahan: List<String>,
                               tolakPenyedia: List<String>,
                               onSiap: ((List<Calon>) -> Unit)? = null): List<Calon> {
-        if ("megaplay" in tolakPenyedia) return emptyList()
         // HANYA SERVER (pengguna 2026-12-18): HP tidak ambil
         // langsung ke sumber mana pun. Semua platform penyiap
         // ditanya PARALEL, calon digabung beragam penyedia.
         val tugas = Katalog.daftarPenyiap.map { basis ->
             java.util.concurrent.CompletableFuture.supplyAsync {
                 val teks = ambilJsonServer(
-                    "$basis/siapkan?id=$id&ep=$episode", 6000)
+                    "$basis/siapkan?id=$id&ep=$episode", 15000)
                 val hasil = if (teks == null) emptyList()
                 else uraiCalonServer(teks, basis, id, episode,
                     donghua, kecualiHost, bersihTambahan,
@@ -1354,69 +1356,108 @@ object Sumber {
         if (dibuat <= 0 || umur > 6 * 3600_000L || umur < -600_000L)
             return emptyList()
         val arr = berkas.optJSONArray("calon") ?: return emptyList()
+        // Penyedia yang boleh datang dari server penyiap: semua sumber
+        // mandiri yang gerbang frame/selarasnya sama dengan jalur HP.
+        val penyediaServer = setOf("vidtube", "megaplay", "anikage",
+            "shikai", "strmcx", "kickass", "kickassanime", "rajadonghua",
+            "cadangan", "anikoto", "icarus")
         val mentah = mutableListOf<Calon>()
         for (i in 0 until arr.length()) {
             val c = arr.optJSONObject(i) ?: continue
             val penyedia = c.optString("penyedia")
-            if (penyedia !in PINTU_CEPAT || penyedia in tolakPenyedia)
+            if (penyedia !in penyediaServer || penyedia in tolakPenyedia)
                 continue
+            // Pintu-cepat satu gudang: tolak megaplay = tolak vidtube
+            // dan anikoto (host/timeline sama).
+            if (keluarga(penyedia) == "pintu-cepat" &&
+                "megaplay" in tolakPenyedia) continue
             val url = c.optString("url")
-            if (!url.startsWith("https://") || !url.contains(".m3u8"))
-                continue
+            // anikage token dan strmcx /proxy/hls tidak berakhiran .m3u8;
+            // rajadonghua MP4 progresif. Yang wajib: https.
+            if (!url.startsWith("https://")) continue
             if (runCatching { java.net.URI(url).host }.getOrNull()
                     in kecualiHost) continue
             if (runCatching { java.net.URI(server).host }.getOrNull()
                     in kecualiHost) continue
             val referer = c.optString("referer")
-                .takeIf { it.startsWith("https://") }
-                ?: if (penyedia == "vidtube") Katalog.basisVidtube + "/"
-                   else Katalog.basisMegaplay + "/"
+                .takeIf { it.startsWith("https://") } ?: continue
             val subs = mutableListOf<SubBerkas>()
             val trek = c.optJSONArray("tracks")
             if (trek != null) for (j in 0 until trek.length()) {
                 val t = trek.optJSONObject(j) ?: continue
                 val berkasSub = t.optString("file")
-                if (berkasSub.isBlank() || !berkasSub.contains(".vtt"))
-                    continue
+                if (berkasSub.isBlank()) continue
                 val label = t.optString("label").lowercase()
                 val lang = when {
-                    label.startsWith("english") -> "en"
-                    label.startsWith("indonesia") -> "id"
+                    label.startsWith("english") || label == "en" -> "en"
+                    label.startsWith("indonesia") || label == "id" -> "id"
                     else -> label.take(2)
                 }
                 subs += SubBerkas(lang, berkasSub)
             }
-            val bersih = subs.any { it.lang == "en" } &&
-                (!donghua || penyedia in bersihTambahan ||
-                    "megaplay" in bersihTambahan)
+            // Bersih cermin gerbang server + jalur HP: donghua hanya
+            // bersihTambahan (alias megaplay=vidtube, kickassanime=
+            // kickass), cadangan soft-sub buktinya cadanganId katalog
+            // di server; anime lain wajib trek dialog terpisah kecuali
+            // penyedia yang treknya memang hanya bukti (kickass).
+            val alias = when (penyedia) {
+                "vidtube" -> "megaplay"
+                "kickass" -> "kickassanime"
+                else -> penyedia
+            }
+            val bersih = when {
+                penyedia == "cadangan" -> true
+                donghua -> penyedia in bersihTambahan ||
+                    alias in bersihTambahan
+                penyedia == "kickass" || penyedia == "kickassanime" -> true
+                else -> subs.any { it.lang == "en" || it.lang == "id" }
+            }
             if (!bersih) continue
-            // Segmen lewat proksi server yang sama (hanya server,
-            // pengguna 2026-12-18): HP hanya bicara pages.dev yang
-            // sudah terbukti terjangkau katalog di 4G-nya; CDN
-            // segmen diambil server. Berlaku semua judul.
-            val urlPutar = "$server/putar?u=" +
-                URLEncoder.encode(url, "UTF-8") + "&r=" +
-                URLEncoder.encode(referer, "UTF-8")
-            mentah += Calon(urlPutar, referer, "Sub", subs = subs,
-                dub = false, headers = mapOf("Referer" to referer),
+            // Segmen lewat proksi server yang sama; tanda s + header h
+            // + kunci XOR k dari server diteruskan apa adanya.
+            val urlPutar = buildString {
+                append("$server/putar?u=")
+                append(URLEncoder.encode(url, "UTF-8"))
+                append("&r="); append(URLEncoder.encode(referer, "UTF-8"))
+                c.optString("tanda").takeIf { it.isNotBlank() }?.let {
+                    append("&s="); append(URLEncoder.encode(it, "UTF-8")) }
+                c.optString("h").takeIf { it.isNotBlank() }?.let {
+                    append("&h="); append(URLEncoder.encode(it, "UTF-8")) }
+                c.optString("kunciPlaylist").takeIf { it.isNotBlank() }?.let {
+                    append("&k="); append(URLEncoder.encode(it, "UTF-8")) }
+            }
+            val headers = mutableMapOf("Referer" to referer)
+            c.optJSONObject("headers")?.let { h ->
+                h.keys().forEach { k -> h.optString(k)
+                    .takeIf { it.isNotBlank() }?.let { headers[k] = it } }
+            }
+            // VTT Inggris kickass/shikai/strmcx/rajadonghua hanya bukti
+            // selaras (cue branding/CC haram tampil); yang digambar
+            // penonton sub Indonesia katalog.
+            val subsPemutar = if (penyedia in setOf("kickass",
+                    "kickassanime", "shikai", "strmcx", "rajadonghua"))
+                emptyList() else subs
+            val kualitas = c.optJSONArray("kualitas")?.let { a ->
+                (0 until a.length()).map { a.optInt(it) }.filter { it > 0 }
+            } ?: emptyList()
+            mentah += Calon(urlPutar, referer,
+                c.optInt("tinggi").takeIf { it > 0 }?.let { "${it}p" } ?: "Sub",
+                tinggi = c.optInt("tinggi"), kualitas = kualitas,
+                subs = subsPemutar, dub = false, headers = headers,
                 penyedia = penyedia, server = server, bersih = true,
                 cadangan = true, selaras = c.optBoolean("selaras"),
-                geserSubMs = c.optLong("geserSubMs"))
+                geserSubMs = c.optLong("geserSubMs"),
+                audioJpn = c.optBoolean("audioJpn"),
+                kunciPlaylist = c.optString("kunciPlaylist"))
         }
         if (mentah.isEmpty()) return emptyList()
-        // Selaras sudah dibuktikan server (cue EN vs ID di server,
-        // HP tidak unduh VTT sebelum frame pertama): pakai itu.
-        if (mentah.any { it.selaras }) return mentah
-        // Server lama tanpa bukti: bukti selaras SEKALI per episode:
-        // vidtube+megaplay satu keluarga timeline dan trek
-        // Inggrisnya identik, jadi geser calon pertama berlaku
-        // keduanya. Cara lama mengunduh VTT EN+ID 4x di HP
-        // (2 platform x 2 calon) sebelum calon boleh dikirim;
-        // server hangat 32 ms kalah oleh unduhan VTT 4G dan
-        // Solo S2 ep1 macet 0:00 (pengguna 2026-12-18).
-        // Batas keras 1,5 dtk: lewat batas calon tetap kembali
-        // selaras=false dan jalur paksa memutarnya, bukti
-        // lambat tidak boleh menahan frame pertama.
+        // Selaras sudah dibuktikan server per calon; calon tanpa bukti
+        // tetap cadangan ganti-jalur, tidak mendahului yang selaras.
+        // Bukti ulang di HP hanya untuk server lama (semua calon
+        // pintu-cepat tanpa field selaras sama sekali).
+        val adaFieldSelaras = (0 until arr.length()).any {
+            arr.optJSONObject(it)?.has("selaras") == true }
+        if (adaFieldSelaras || mentah.any { it.selaras }) return mentah
         val geser = runCatching {
             java.util.concurrent.CompletableFuture.supplyAsync {
                 buktikanSelaras(id, episode, mentah.first().subs,
