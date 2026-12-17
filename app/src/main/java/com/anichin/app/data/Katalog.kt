@@ -34,6 +34,11 @@ object Katalog {
     // bersih Frieren/Black Clover/One Piece/Link Click 2026-12-17):
     // alamat API dari aturan Pages kunci "shikai".
     @Volatile var basisShikai = "https://api.shikai.biz"
+    // Sumber mandiri ketujuh (STRM.CX lewat proxy NekoWatch, host
+    // segmen *.top beda dari semua sumber lama, frame 3 titik 12/12
+    // bersih Frieren/Black Clover/One Piece/Link Click 2026-12-17): alamat
+    // proxy dari aturan Pages kunci "nekowatch".
+    @Volatile var basisNekowatch = "https://nekowatch.xyz"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -63,6 +68,7 @@ object Katalog {
                 o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
                 o.optString("kickass").takeIf { it.startsWith("https://") }?.let { basisKickass = it.trimEnd('/') }
                 o.optString("shikai").takeIf { it.startsWith("https://") }?.let { basisShikai = it.trimEnd('/') }
+                o.optString("nekowatch").takeIf { it.startsWith("https://") }?.let { basisNekowatch = it.trimEnd('/') }
             }
         }
         val segar = runCatching {

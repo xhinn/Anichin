@@ -410,6 +410,15 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
+            // Sumber mandiri ketujuh dicari paralel juga: gudang
+            // STRM.CX host *.top, tidak ikut tumbang bersama
+            // keluarga pintu cepat, krussdomi, maupun fernbucket.
+            val strmcx = lingkupSumber.async {
+                withTimeoutOrNull(15000) {
+                    mentahStrmcx(id, episode, judulTeks, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             // Balapan antar-sumber, bukan antre di belakang sumber utama:
             // dulu hasilUtama.await() menahan semuanya sampai 25 dtk
             // walau pintu cepat sudah siap 2 dtk (Naruto Shippuden ep1
@@ -420,7 +429,7 @@ object Sumber {
             // sampai batas masing-masing (gagal jujur, bukan menyerah
             // dini). Berlaku semua judul/episode, bukan satu judul.
             val kanalSumber = Channel<List<Calon>>(Channel.UNLIMITED)
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai, strmcx)
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
                     kanalSumber.trySend(runCatching { tugas.await() }
@@ -1376,6 +1385,80 @@ object Sumber {
             // Donghua audio native Mandarin: preferensi jpn bisa
             // memilih rendition English sebagai dub tanpa sadar.
             audioJpn = !donghua, kunciPlaylist = kunci))
+    }
+
+
+    /**
+     * Calon sumber mandiri ketujuh (STRM.CX lewat proxy bertanda
+     * tangan NekoWatch; host segmen *.top berputar, beda gudang
+     * dari tsukuyomi/anipm/megaplay/vidtube/anikage/kickass/
+     * shikai): frame 3 titik 12/12 bersih Frieren, Black Clover,
+     * One Piece, dan donghua Link Click (awal/dialog/akhir, tanpa kredit situs,
+     * watermark, promo, atau sub menempel) 2026-12-17. HLS nyata
+     * 1080p + 480p (One Piece 1080p + 720p), audio Jepang
+     * rendition terpisah (banyak bahasa: pemutar memilih Jepang
+     * eksplisit lewat audioJpn), VTT Inggris dialog terpisah.
+     * Hanya provider strm-cx yang dipakai: provider NekoWatch
+     * lain gudang lama (flixcloud/megaplay/anipm) atau hardsub.
+     * Donghua hanya bersih bila katalog menandainya
+     * bersihTambahan "strmcx" (Link Click frame bersih, selaras
+     * per judul tetap wajib dibuktikan).
+     * Selaras hanya bila timing VTT Inggris dialog cocok sub
+     * katalog (buktikanSelaras). Alamat proxy dari aturan Pages
+     * kunci "nekowatch". Playlist/segmen/sub wajib header
+     * Referer+Origin+X-Requested-With proxy-nya.
+     */
+    private fun mentahStrmcx(id: Int, episode: Int, judulTeks: String,
+                             donghua: Boolean, kecualiHost: Set<String>,
+                             bersihTambahan: List<String>,
+                             tolakPenyedia: List<String>): List<Calon> {
+        if ("strmcx" in tolakPenyedia) return emptyList()
+        val anilistId = idAnilist(id, judulTeks, donghua)
+        if (anilistId <= 0) return emptyList()
+        val basis = Katalog.basisNekowatch
+        if (runCatching { java.net.URI(basis).host }.getOrNull() in kecualiHost) {
+            return emptyList()
+        }
+        val headers = mapOf(
+            "Referer" to "$basis/watch/$anilistId",
+            "Origin" to basis,
+            "X-Requested-With" to "NekoWatch",
+            "X-Neko-Provider-Purpose" to "playback")
+        val j = ambilJson(
+            "$basis/api/anime/watch/strm-cx/$anilistId/sub/strm-cx-$episode",
+            headers) ?: return emptyList()
+        if (!j.optBoolean("ok")) return emptyList()
+        val streams = j.optJSONArray("streams") ?: return emptyList()
+        var url = ""
+        for (i in 0 until streams.length()) {
+            val s = streams.optJSONObject(i) ?: continue
+            val u = s.optString("url")
+            if (u.contains("/proxy/hls")) { url = u; break }
+        }
+        if (url.isBlank()) return emptyList()
+        if (url.startsWith("/")) url = basis + url
+        val subs = mutableListOf<SubBerkas>()
+        val arr = j.optJSONArray("subtitles")
+        if (arr != null) for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            if (s.optString("lang") != "en") continue
+            var berkas = s.optString("url")
+            if (berkas.isBlank()) continue
+            if (berkas.startsWith("/")) berkas = basis + berkas
+            subs += SubBerkas("en", berkas)
+            break
+        }
+        val bersih = subs.isNotEmpty() &&
+            (!donghua || "strmcx" in bersihTambahan)
+        val geser = if (bersih) buktikanSelaras(id, episode, subs, headers)
+            else null
+        return listOf(Calon(url, "$basis/", "Sub",
+            // VTT Inggris hanya bukti selaras; yang digambar
+            // penonton sub Indonesia katalog.
+            subs = emptyList(), dub = false, headers = headers,
+            penyedia = "strmcx", server = "STRM.CX",
+            bersih = bersih, geserSubMs = geser ?: 0L,
+            cadangan = true, selaras = geser != null, audioJpn = true))
     }
 
     /**
