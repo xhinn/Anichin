@@ -1,5 +1,8 @@
 package com.anichin.app.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,10 +85,10 @@ private fun Kepala(teks: String) {
 fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> Unit) {
     val fokus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (fokusCari) fokus.requestFocus() }
-    var cari by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf("Semua") }
+    var cari by rememberSaveable { mutableStateOf("") }
+    var genre by rememberSaveable { mutableStateOf("Semua") }
     val genreSemua = listOf("Semua") + daftar.flatMap { it.genre }.distinct()
-        .sorted().take(14)
+        .sorted()
     val lokal = daftar.filter {
         (genre == "Semua" || genre in it.genre) &&
             (cari.isBlank() || it.judul.contains(cari, true) || it.romaji.contains(cari, true))
@@ -129,10 +132,10 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
 }
 
 @Composable
-fun LayarDaftarSaya(daftar: List<Judul>, onDetail: (Judul) -> Unit,
+fun LayarDaftarSaya(daftar: List<Judul>, tab: Int, onTab: (Int) -> Unit,
+                    onDetail: (Judul) -> Unit,
                     onPutar: (Judul, Int) -> Unit) {
     val ctx = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
     val favorit = remember { Simpanan.favorit(ctx) }
     val progres = remember { Simpanan.progres(ctx) }
     Column(Modifier.fillMaxSize()) {
@@ -142,7 +145,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                 val aktif = i == tab
                 Box(Modifier.clip(RoundedCornerShape(50))
                     .background(if (aktif) Vermillion else Kartu)
-                    .clickable { tab = i }.padding(horizontal = 16.dp, vertical = 9.dp)) {
+                    .clickable { onTab(i) }.padding(horizontal = 16.dp, vertical = 9.dp)) {
                     Text(t, fontSize = 13.sp, color = if (aktif) Putih else Tinta,
                         fontWeight = if (aktif) FontWeight.Bold else FontWeight.Normal)
                 }
@@ -201,8 +204,14 @@ private fun Kosong(teks: String) {
 }
 
 @Composable
-fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
+fun LayarAkun(onDaftar: (Int) -> Unit) {
     val ctx = LocalContext.current
+    var tentang by remember { mutableStateOf(false) }
+    if (tentang) AlertDialog(
+        onDismissRequest = { tentang = false },
+        title = { Text("Anichin 1.0.0") },
+        text = { Text("Anime dan donghua sub Indonesia, satu kartu untuk satu judul.") },
+        confirmButton = { TextButton({ tentang = false }) { Text("Tutup") } })
     var otomatis by remember { mutableStateOf(Simpanan.pengaturan(ctx, "otomatis")) }
     var notif by remember { mutableStateOf(Simpanan.pengaturan(ctx, "notif", false)) }
     var lewati by remember { mutableStateOf(Simpanan.pengaturan(ctx, "lewati", false)) }
@@ -262,9 +271,9 @@ fun LayarAkun(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         item {
             Column(Modifier.padding(horizontal = 20.dp).clip(RoundedCornerShape(20.dp))
                 .background(Kartu).padding(vertical = 6.dp)) {
-                BarisMenu(Icons.Filled.Bookmark, "Daftar Saya", "$favorit judul")
-                BarisMenu(Icons.Filled.History, "Riwayat Tontonan", "$ditonton judul")
-                BarisMenu(Icons.Filled.Info, "Tentang Anichin", "Versi 1.0.0")
+                BarisMenu(Icons.Filled.Bookmark, "Daftar Saya", "$favorit judul") { onDaftar(1) }
+                BarisMenu(Icons.Filled.History, "Riwayat Tontonan", "$ditonton judul") { onDaftar(0) }
+                BarisMenu(Icons.Filled.Info, "Tentang Anichin", "Versi 1.0.0") { tentang = true }
             }
             Spacer(Modifier.height(16.dp))
             Text("Anichin — anime dan donghua sub Indonesia, video bersih, satu kartu untuk satu judul.",
@@ -290,8 +299,8 @@ private fun BarisSaklar(ikon: ImageVector, teks: String, nilai: Boolean, onUbah:
 }
 
 @Composable
-private fun BarisMenu(ikon: ImageVector, teks: String, kanan: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+private fun BarisMenu(ikon: ImageVector, teks: String, kanan: String, onKlik: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onKlik() }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).clip(CircleShape).background(Krem), Alignment.Center) {
             Icon(ikon, null, tint = Vermillion, modifier = Modifier.size(20.dp))

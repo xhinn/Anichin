@@ -1,5 +1,7 @@
 package com.anichin.app.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -92,7 +94,13 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
     var tab by remember { mutableIntStateOf(0) }
     var detail by remember { mutableStateOf<Judul?>(null) }
     var putar by remember { mutableStateOf<Pair<Judul, Int>?>(null) }
-    LaunchedEffect(Unit) {
+    var ulang by remember { mutableIntStateOf(0) }
+    var subDaftar by rememberSaveable { mutableIntStateOf(0) }
+    // Posisi gulir, pencarian, dan pilihan tiap layar bertahan saat kembali.
+    val simpan = rememberSaveableStateHolder()
+    fun tutupDetail() { detail = null; simpan.removeState("detail") }
+    LaunchedEffect(ulang) {
+        katalog = null
         launch { Sumber.hangatkan() }
         katalog = Katalog.muat(ctx)
         if (bukaIdAwal > 0) katalog?.firstOrNull { it.id == bukaIdAwal }?.let {
@@ -104,7 +112,7 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
     BackHandler(putar != null || detail != null || tab != 0) {
         when {
             putar != null -> putar = null
-            detail != null -> detail = null
+            detail != null -> tutupDetail()
             else -> tab = 0
         }
     }
@@ -113,9 +121,11 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
         putar != null -> LayarPutar(putar!!.first, putar!!.second,
             onKembali = { putar = null },
             onEpisode = { ep -> putar = putar!!.first to ep })
-        detail != null -> LayarDetail(detail!!,
-            onKembali = { detail = null },
-            onPutar = { ep -> putar = detail!! to ep })
+        detail != null -> simpan.SaveableStateProvider("detail") {
+            LayarDetail(detail!!,
+                onKembali = { tutupDetail() },
+                onPutar = { ep -> putar = detail!! to ep })
+        }
         else -> Scaffold(
             containerColor = Krem,
             bottomBar = { NavigasiBawah(tab) { fokusCari = false; tab = it } },
@@ -123,21 +133,28 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
             Box(Modifier.fillMaxSize()
                 .padding(top = pad.calculateTopPadding())
                 .consumeWindowInsets(pad)) {
-                when {
+                simpan.SaveableStateProvider("tab$tab") { when {
                     daftar == null -> KerangkaBeranda()
                     daftar.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-                        Text("Katalog belum bisa dimuat. Periksa sambungan lalu buka lagi.",
-                            style = MaterialTheme.typography.bodyMedium)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Katalog belum bisa dimuat. Periksa sambunganmu.",
+                                style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = { ulang++ },
+                                colors = ButtonDefaults.buttonColors(containerColor = Vermillion)) {
+                                Text("Coba lagi", color = Putih)
+                            }
+                        }
                     }
                     tab == 0 -> LayarBeranda(daftar, onDetail = { detail = it },
                         onPutar = { j, ep -> putar = j to ep },
                         onJelajah = { fokusCari = true; tab = 1 })
-                    tab == 1 -> LayarJelajah(daftar, fokusCari) { detail = it }
+                    tab == 1 -> LayarJelajah(daftar, fokusCari) { fokusCari = false; detail = it }
                     tab == 2 -> LayarJadwal(daftar) { detail = it }
-                    tab == 3 -> LayarDaftarSaya(daftar, onDetail = { detail = it },
+                    tab == 3 -> LayarDaftarSaya(daftar, subDaftar, { subDaftar = it }, onDetail = { detail = it },
                         onPutar = { j, ep -> putar = j to ep })
-                    else -> LayarAkun(daftar) { detail = it }
-                }
+                    else -> LayarAkun { subDaftar = it; tab = 3 }
+                } }
             }
         }
     }
@@ -195,6 +212,16 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val hero = daftar.firstOrNull { "tren" !in it.baris && it.banner.isNotBlank() }
         ?: daftar.firstOrNull()
     val lanjut = remember { Simpanan.progres(ctx) }
+    // Cari tautan lebih awal untuk tontonan yang paling mungkin diketuk.
+    LaunchedEffect(Unit) {
+        val terakhir = lanjut.firstOrNull()
+        val j = daftar.firstOrNull { it.id == terakhir?.id } ?: hero ?: return@LaunchedEffect
+        val ep = terakhir?.takeIf { it.id == j.id }?.episode ?: j.episodePertama
+        Sumber.praAmbil(j.id, ep, j.cadanganId, j.cadanganRute,
+            bersihTambahan = j.bersihTambahan, tolakPenyedia = j.tolakPenyedia,
+            cadanganEpisode = j.cadanganEpisode, judulTeks = j.judul,
+            donghua = "donghua" in j.baris, ctx = ctx)
+    }
     val jam = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"
         jam < 19 -> "Selamat sore"; else -> "Selamat malam" }

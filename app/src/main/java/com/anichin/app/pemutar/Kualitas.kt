@@ -25,7 +25,7 @@ object Kualitas {
     val EMBER = listOf(1080, 720, 480, 360)
 
     /** Ember kualitas dari tinggi varian nyata; null bila di luar. */
-    fun ember(tinggi: Int): Int? = when (tinggi) {
+    fun ember(tinggi: Int, lebar: Int = 0): Int? = when (maxOf(tinggi, lebar * 9 / 16)) {
         in 900..1080 -> 1080
         in 600..899 -> 720
         in 400..599 -> 480
@@ -77,7 +77,7 @@ object Kualitas {
         for (grup in player.currentTracks.groups) {
             if (grup.type != C.TRACK_TYPE_VIDEO) continue
             for (i in 0 until grup.length) {
-                ember(grup.getTrackFormat(i).height)?.let { hasil += it }
+                grup.getTrackFormat(i).let { f -> ember(f.height, f.width) }?.let { hasil += it }
             }
         }
         return hasil.toList()
@@ -96,7 +96,7 @@ object Kualitas {
             for (grup in player.currentTracks.groups) {
                 if (grup.type != C.TRACK_TYPE_VIDEO) continue
                 val indeks = (0 until grup.length).filter {
-                    ember(grup.getTrackFormat(it).height) == tinggi }
+                    grup.getTrackFormat(it).let { f -> ember(f.height, f.width) } == tinggi }
                 if (indeks.isNotEmpty()) {
                     b.addOverride(TrackSelectionOverride(grup.mediaTrackGroup, indeks))
                     break
@@ -112,7 +112,7 @@ object Kualitas {
             if (grup.type != C.TRACK_TYPE_VIDEO) continue
             for (i in 0 until grup.length) {
                 if (grup.isTrackSelected(i)) {
-                    ember(grup.getTrackFormat(i).height)?.let { return it }
+                    grup.getTrackFormat(i).let { f -> ember(f.height, f.width) }?.let { return it }
                 }
             }
         }

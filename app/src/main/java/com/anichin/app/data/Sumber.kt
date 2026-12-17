@@ -1,5 +1,9 @@
 package com.anichin.app.data
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CompletableDeferred
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
@@ -201,7 +205,59 @@ object Sumber {
      * lolos (atau batas 3,5 detik) langsung kembali, tercepat di depan.
      * Host di [kecualiHost] (sudah terbukti mati) tidak dicoba lagi.
      */
+    private class Pencarian(val pertama: CompletableDeferred<List<Calon>>,
+                            val hasil: Deferred<List<Calon>>)
+    private val berjalan = mutableMapOf<String, Pencarian>()
+    // Lingkup seumur proses: pindah layar tidak membatalkan pencarian.
+    private val lingkupBersama = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    /**
+     * Pencarian yang sama dan masih berjalan dipakai bersama: Putar yang
+     * diketuk saat pra-ambil belum selesai tidak mencari lagi dari nol.
+     * Cari ulang (paksaSegar, tungguSemua, kecualiHost) tetap baru.
+     */
     suspend fun calon(id: Int, episode: Int,
+                      kecualiHost: Set<String> = emptySet(),
+                      paksaSegar: Boolean = false,
+                      cadanganId: Int = 0, cadanganRute: String = "",
+                      bersihTambahan: List<String> = emptyList(),
+                      tolakPenyedia: List<String> = emptyList(),
+                      cadanganEpisode: List<Int> = emptyList(),
+                      judulTeks: String = "", donghua: Boolean = false,
+                      tungguSemua: Boolean = false,
+                      onPertama: ((List<Calon>) -> Unit)? = null): List<Calon> {
+        if (paksaSegar || tungguSemua || kecualiHost.isNotEmpty())
+            return cariCalon(id, episode, kecualiHost, paksaSegar, cadanganId,
+                cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
+                judulTeks, donghua, tungguSemua, onPertama)
+        val kunciCari = listOf(id, episode, cadanganId, cadanganRute, bersihTambahan,
+            tolakPenyedia, cadanganEpisode, judulTeks, donghua).joinToString("/")
+        val cari = synchronized(berjalan) {
+            berjalan[kunciCari] ?: run {
+                val pertama = CompletableDeferred<List<Calon>>()
+                val baru = Pencarian(pertama, lingkupBersama.async {
+                    cariCalon(id, episode, emptySet(), false, cadanganId,
+                        cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
+                        judulTeks, donghua, false) { pertama.complete(it) }
+                })
+                berjalan[kunciCari] = baru
+                baru.hasil.invokeOnCompletion {
+                    synchronized(berjalan) {
+                        if (berjalan[kunciCari] === baru) berjalan.remove(kunciCari)
+                    }
+                }
+                baru
+            }
+        }
+        return coroutineScope {
+            val kabar = onPertama?.let { kirim -> launch { kirim(cari.pertama.await()) } }
+            val hasil = cari.hasil.await()
+            if (cari.pertama.isCompleted) kabar?.join() else kabar?.cancel()
+            hasil
+        }
+    }
+
+    private suspend fun cariCalon(id: Int, episode: Int,
                       kecualiHost: Set<String> = emptySet(),
                       paksaSegar: Boolean = false,
                       cadanganId: Int = 0, cadanganRute: String = "",
@@ -1254,8 +1310,10 @@ object Sumber {
      * walau jalurnya ada. Maks 1080p, tidak mengarang.
      */
     fun kualitasDariMaster(master: String): List<Int> {
-        val dariResolusi = Regex("RESOLUTION=\\s*\\d+x(\\d+)")
-            .findAll(master).map { it.groupValues[1].toInt() }
+        // Lebar ikut dihitung: 1920x816 (crop) adalah 1080p, bukan 720p.
+        val dariResolusi = Regex("RESOLUTION=\\s*(\\d+)x(\\d+)")
+            .findAll(master).map {
+                maxOf(it.groupValues[2].toInt(), it.groupValues[1].toInt() * 9 / 16) }
         val dariNama = Regex("NAME=\"(\\d{3,4})p\"")
             .findAll(master).map { it.groupValues[1].toInt() }
         return (dariResolusi + dariNama).filter { it in 1..1080 }

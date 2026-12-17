@@ -165,7 +165,7 @@ private fun HeroDetail(judul: Judul) {
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 0f to Color(0x80000000),
                 0.30f to Color.Transparent,
-                0.62f to Color(0x33F7F2E9),
+                0.62f to Krem.copy(alpha = 0.2f),
                 1f to Krem)))
         }
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp),

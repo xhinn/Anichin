@@ -1,5 +1,7 @@
 package com.anichin.app.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -35,7 +37,8 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
     var semua by remember { mutableStateOf<List<Tayang>?>(null) }
     var memuat by remember { mutableStateOf(true) }
     var ulang by remember { mutableIntStateOf(0) }
-    var dipilih by remember { mutableIntStateOf(0) }
+    var dipilih by rememberSaveable { mutableIntStateOf(0) }
+    val gulir = rememberLazyListState()
     LaunchedEffect(ulang) {
         memuat = true
         semua = AniList.jadwal(daftar.map { it.id }, batas.first() - 1, batas.last())
@@ -68,7 +71,7 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         else if (pesan != null) Text(pesan,
             Modifier.fillMaxWidth().clickable(enabled = !memuat) { ulang++ }.padding(32.dp),
             color = TintaLembut)
-        else LazyColumn(contentPadding = PaddingValues(20.dp, 16.dp, 20.dp, ruangBawah()),
+        else LazyColumn(state = gulir, contentPadding = PaddingValues(20.dp, 16.dp, 20.dp, ruangBawah()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(isi.orEmpty()) { t ->
                 val j = daftar.firstOrNull { it.id == t.id } ?: return@items
