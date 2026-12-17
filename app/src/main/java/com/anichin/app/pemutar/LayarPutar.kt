@@ -890,8 +890,12 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // tidak pernah jalan dan layar 0:00 sampai tenggat
             // total 45 dtk (Solo S2 ep1, pengguna 2026-12-18).
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat) {
-                macetSejak += 500
-                if (macetSejak >= 10000) { macetSejak = 0
+                // Buffer masih maju = segmen 4G lambat sedang tiba,
+                // jangan dibunuh watchdog (semua calon habis
+                // bergiliran, layar gagal total 2026-12-18).
+                if (player.bufferedPosition > posisi + 2000) macetSejak = 0
+                else macetSejak += 500
+                if (macetSejak >= 15000) { macetSejak = 0
                     // Tanpa frame 10 dtk = host terbukti tidak
                     // mengirim byte: blacklist supaya cari ulang
                     // tidak mengembalikan host yang sama (donghua
