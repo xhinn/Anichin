@@ -43,6 +43,9 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -228,47 +231,55 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"
         jam < 19 -> "Selamat sore"; else -> "Selamat malam" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = ruangBawah())) {
+        // Bagian atas sinematik: banner penuh layar, bar atas transparan
+        // di atasnya (nama + cari + notifikasi), tanpa tab kategori.
         item {
-            Row(Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                LogoAnichin(36)
-                Spacer(Modifier.size(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Anichin", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp,
-                        letterSpacing = (-0.5).sp)
-                    Text(sapaan, style = MaterialTheme.typography.bodySmall, color = TintaLembut)
+            Box(Modifier.fillMaxWidth().aspectRatio(4f / 5f)
+                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                .background(KremGelap)
+                .then(if (hero != null) Modifier.clickable { onDetail(hero) } else Modifier)) {
+                if (hero != null) {
+                    AsyncImage(hero.banner.ifBlank { hero.poster }, hero.judul,
+                        Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 }
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Kartu)
-                    .clickable { onJelajah() }, Alignment.Center) {
-                    Icon(Icons.Filled.Search, "Cari", tint = Tinta)
-                }
-            }
-        }
-        if (hero != null) item {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-                .aspectRatio(16f / 10f).clip(RoundedCornerShape(28.dp))
-                .background(KremGelap).clickable { onDetail(hero) }) {
-                AsyncImage(hero.banner.ifBlank { hero.poster }, hero.judul,
-                    Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0xE6000000)), startY = 120f)))
-                Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-                    Text(hero.judul, color = Putih,
-                        style = MaterialTheme.typography.headlineMedium)
+                    0f to Color(0x99000000), 0.25f to Color.Transparent,
+                    0.55f to Color(0x80000000), 1f to Color(0xF2000000))))
+                Row(Modifier.align(Alignment.TopStart).fillMaxWidth().statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(androidx.compose.ui.text.buildAnnotatedString {
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = Color.White)) { append("ani") }
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = Vermillion)) { append("chin") }
+                    }, modifier = Modifier.weight(1f), fontWeight = FontWeight.Black,
+                        fontSize = 30.sp, letterSpacing = (-1.2).sp)
+                    Box(Modifier.size(40.dp).clickable { onJelajah() }, Alignment.Center) {
+                        Icon(Icons.Filled.Search, "Cari", tint = Putih)
+                    }
+                    Box(Modifier.size(40.dp), Alignment.Center) {
+                        Icon(Icons.Filled.Notifications, "Notifikasi", tint = Putih)
+                        Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 9.dp)
+                            .size(8.dp).clip(CircleShape).background(Vermillion))
+                    }
+                }
+                if (hero != null) Column(Modifier.align(Alignment.BottomStart)
+                    .padding(horizontal = 20.dp, vertical = 20.dp)) {
+                    Text(hero.judul, color = Putih, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.displaySmall)
                     val meta = listOfNotNull(
-                        hero.skor.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
                         hero.tahun.takeIf { it > 0 }?.toString(),
-                        hero.genre.firstOrNull()?.let { labelGenre(it) },
-                        hero.episode.takeIf { it > 0 }?.let { "$it episode" }).joinToString(" · ")
-                    Text(meta, color = Color(0xFFE8DFCE),
-                        style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(10.dp))
+                        hero.genre.take(2).joinToString(", ") { labelGenre(it) }.ifBlank { null },
+                        hero.skor.takeIf { it > 0 }?.let { "★ %.1f".format(it) }).joinToString(" · ")
+                    Text(meta, color = Color(0xFFD8D4E0), style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Spacer(Modifier.height(16.dp))
                     Button(onClick = { onPutar(hero, hero.episodePertama) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White),
                         shape = RoundedCornerShape(50)) {
                         Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF16151A))
-                        Text(" Putar", color = Color(0xFF16151A), fontWeight = FontWeight.Bold)
+                        Text(" Putar", color = Color(0xFF16151A), fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp)
                     }
                 }
             }
