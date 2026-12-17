@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -42,19 +41,20 @@ import com.anichin.app.data.labelGenre
 
 @Composable
 fun LogoAnichin(ukuran: Int = 36) {
-    Box(Modifier.size(ukuran.dp).clip(CircleShape).background(Vermillion),
+    Box(Modifier.size(ukuran.dp).clip(RoundedCornerShape((ukuran * 0.32).dp)).background(
+            Brush.linearGradient(listOf(Color(0xFFFF6A4D), Vermillion))),
         contentAlignment = Alignment.Center) {
-        Text("A", color = Putih, fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold, fontSize = (ukuran * 0.55).sp)
+        Text("A", color = Putih, fontWeight = FontWeight.ExtraBold,
+            fontSize = (ukuran * 0.52).sp)
     }
 }
 
 @Composable
 fun JudulBagian(teks: String, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 20.dp)) {
+    Row(modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(4.dp).height(20.dp).clip(RoundedCornerShape(2.dp)).background(Vermillion))
+        Spacer(Modifier.width(10.dp))
         Text(teks, style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.width(36.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Vermillion))
     }
 }
 
@@ -62,19 +62,19 @@ fun JudulBagian(teks: String, modifier: Modifier = Modifier) {
 fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132, onKlik: () -> Unit) {
     Column(Modifier.width(lebar.dp).clickable { onKlik() }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-            .shadow(6.dp, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp)).background(KremGelap)) {
+            .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
+            .clip(RoundedCornerShape(18.dp)).background(KremGelap)) {
             AsyncImage(judul.poster, judul.judul, Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop)
             Box(Modifier.matchParentSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000)),
+                Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000)),
                     startY = 220f)))
             if (peringkat > 0) Text(peringkat.toString(),
-                color = Putih, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+                color = Putih, fontWeight = FontWeight.ExtraBold,
                 fontSize = 34.sp, modifier = Modifier.align(Alignment.BottomStart)
                     .padding(start = 8.dp, bottom = 2.dp))
             if (judul.skor > 0) Row(Modifier.align(Alignment.TopEnd).padding(6.dp)
-                .clip(RoundedCornerShape(8.dp)).background(Color(0xB31A1611))
+                .clip(RoundedCornerShape(10.dp)).background(Color(0x99000000))
                 .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC94D), modifier = Modifier.size(12.dp))

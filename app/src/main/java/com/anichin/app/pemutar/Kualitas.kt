@@ -24,6 +24,23 @@ import com.anichin.app.data.Calon
 object Kualitas {
     val EMBER = listOf(1080, 720, 480, 360)
 
+    /**
+     * Kualitas bawaan SELALU 720p (perintah pengguna 2026-12-17:
+     * tanpa Otomatis, pilihan = kualitas yang tersedia, bawaan 720p).
+     * Tiap episode/judul baru mulai dari sini; pilihan penonton
+     * dipertahankan hanya selama episode yang sama.
+     */
+    const val BAWAAN = 720
+
+    /**
+     * Ember tersedia terdekat dari [diminta]: sama persis dulu,
+     * lalu terdekat di bawah (hemat kuota), lalu terdekat di atas.
+     * Null bila [ada] kosong.
+     */
+    fun terdekat(diminta: Int, ada: Collection<Int>): Int? =
+        if (diminta in ada) diminta
+        else ada.filter { it < diminta }.maxOrNull() ?: ada.filter { it > diminta }.minOrNull()
+
     /** Ember kualitas dari tinggi varian nyata; null bila di luar. */
     fun ember(tinggi: Int, lebar: Int = 0): Int? = when (maxOf(tinggi, lebar * 9 / 16)) {
         in 900..1080 -> 1080
@@ -93,10 +110,13 @@ object Kualitas {
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setMaxVideoSize(1920, 1080)
         if (tinggi in EMBER) {
+            // Jalur ini tidak punya ember yang diminta (mis. tanpa 720p):
+            // pakai ember terdekat, jangan biarkan ABR bebas naik ke 1080p.
+            val sasaran = terdekat(tinggi, tersedia(player)) ?: tinggi
             for (grup in player.currentTracks.groups) {
                 if (grup.type != C.TRACK_TYPE_VIDEO) continue
                 val indeks = (0 until grup.length).filter {
-                    grup.getTrackFormat(it).let { f -> ember(f.height, f.width) } == tinggi }
+                    grup.getTrackFormat(it).let { f -> ember(f.height, f.width) } == sasaran }
                 if (indeks.isNotEmpty()) {
                     b.addOverride(TrackSelectionOverride(grup.mediaTrackGroup, indeks))
                     break

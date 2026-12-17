@@ -4,6 +4,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
@@ -167,7 +168,8 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth()
             .shadow(14.dp, RoundedCornerShape(32.dp), clip = false,
                 ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-            .background(Kartu, RoundedCornerShape(32.dp))
+            .background(Kartu.copy(alpha = 0.94f), RoundedCornerShape(32.dp))
+            .border(1.dp, Garis, RoundedCornerShape(32.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
@@ -233,8 +235,8 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                 LogoAnichin(36)
                 Spacer(Modifier.size(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Anichin", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp)
+                    Text("Anichin", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp,
+                        letterSpacing = (-0.5).sp)
                     Text(sapaan, style = MaterialTheme.typography.bodySmall, color = TintaLembut)
                 }
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Kartu)
@@ -245,12 +247,12 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         }
         if (hero != null) item {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-                .aspectRatio(16f / 10f).clip(RoundedCornerShape(22.dp))
+                .aspectRatio(16f / 10f).clip(RoundedCornerShape(28.dp))
                 .background(KremGelap).clickable { onDetail(hero) }) {
                 AsyncImage(hero.banner.ifBlank { hero.poster }, hero.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0xCC1A1611)), startY = 160f)))
+                    listOf(Color.Transparent, Color(0xE6000000)), startY = 120f)))
                 Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
                     Text(hero.judul, color = Putih,
                         style = MaterialTheme.typography.headlineMedium)
@@ -263,10 +265,10 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { onPutar(hero, hero.episodePertama) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Vermillion),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
                         shape = RoundedCornerShape(50)) {
-                        Icon(Icons.Filled.PlayArrow, null, tint = Putih)
-                        Text(" Putar", color = Putih, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF16151A))
+                        Text(" Putar", color = Color(0xFF16151A), fontWeight = FontWeight.Bold)
                     }
                 }
             }

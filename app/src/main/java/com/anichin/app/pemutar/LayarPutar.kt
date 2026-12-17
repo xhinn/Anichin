@@ -287,7 +287,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     // jalur kini = pindah calon sumber yang punya ember itu.
     var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
     var kualitasJalan by remember { mutableIntStateOf(0) }
-    var kualitasPilih by remember { mutableIntStateOf(0) }
+    // Bawaan selalu 720p (tanpa Otomatis).
+    var kualitasPilih by remember { mutableIntStateOf(Kualitas.BAWAAN) }
+    // Pindah calon otomatis demi ember bawaan cukup sekali per episode
+    // (cegah bolak-balik bila trek nyata tidak sesuai data probe).
+    var sudahPindahKualitas by remember { mutableStateOf(false) }
     val pemilih = remember {
         // ABR konservatif: naik kualitas butuh buffer sehat 12 dtk,
         // hanya memakai 70% estimasi kecepatan (sisa untuk naik-turun 4G).
@@ -548,7 +552,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             ?.takeIf { it.episode == episode && !tamat(it.posisi, it.durasi) }?.posisi ?: 0L
         durasi = judul.durasiDetik * 1000L
         hostMati = emptySet(); sudahCariUlang = 0; bingkai = false
-        kualitasPilih = 0; kualitasAda = emptyList(); kualitasJalan = 0
+        kualitasPilih = Kualitas.BAWAAN; kualitasAda = emptyList(); kualitasJalan = 0
+        sudahPindahKualitas = false
         // Sub dan calon dicari paralel: sub ditunggu dulu membuat
         // layar stuck Memuat walau calon sudah siap (Black Clover
         // ep1 2026-12-17). Pilihan awal Indonesia; overlay menyusul.
@@ -760,7 +765,21 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 kualitasAda = (Kualitas.lebur(calon) + Kualitas.tersedia(player))
                     .distinct().sortedDescending()
                 kualitasJalan = Kualitas.terpilih(player)
-                if (kualitasPilih > 0) Kualitas.pilih(player, pemilih, kualitasPilih)
+                if (kualitasPilih > 0) {
+                    // Jalur kini tidak punya ember pilihan (bawaan 720p):
+                    // pindah sekali ke calon yang punya, kalau tidak ada
+                    // pakai ember terdekat di jalur ini.
+                    val ada = Kualitas.tersedia(player)
+                    if (ada.isNotEmpty() && kualitasPilih !in ada && !sudahPindahKualitas) {
+                        sudahPindahKualitas = true
+                        val tujuan = Kualitas.calonUntuk(calon, kualitasPilih, indeks)
+                        if (tujuan != null && tujuan != indeks) {
+                            gantiCalon(tujuan, blacklist = false)
+                            return
+                        }
+                    }
+                    Kualitas.pilih(player, pemilih, kualitasPilih)
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.e("AnichinPutar",
@@ -1237,21 +1256,19 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
                             kualitasPilih: Int, onKualitas: (Int) -> Unit,
                             onCalon: (Int) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.widthIn(min = 220.dp, max = 260.dp).heightIn(max = 520.dp)
-        .clip(RoundedCornerShape(22.dp)).background(Color(0xF2141210))
-        .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(22.dp))
+        .clip(RoundedCornerShape(28.dp)).background(Color(0xEB0F0F12))
+        .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(28.dp))
         .verticalScroll(rememberScrollState()).padding(12.dp)) {
-        // Kualitas pertama dan selalu tampil: Otomatis + semua
-        // kualitas nyata sumber, maks 1080p, ganti di tengah putar.
+        // Kualitas pertama dan selalu tampil: hanya kualitas nyata
+        // sumber (tanpa Otomatis), maks 1080p, bawaan 720p. Baris
+        // pilihan kini selalu ada (720p sejak awal, sebelum daftar
+        // nyata selesai dimuat).
         JudulPanel("Kualitas")
-        BarisPanel(
-            if (kualitasPilih == 0 && kualitasJalan > 0)
-                "Otomatis · ${kualitasJalan}p" else "Otomatis",
-            kualitasPilih == 0) { onKualitas(0) }
-        kualitasAda.forEach { h ->
-            BarisPanel("${h}p", kualitasPilih == h) { onKualitas(h) }
-        }
-        if (kualitasAda.isEmpty()) Text("Memuat pilihan kualitas…",
-            color = Color(0xFFAAAAAA), fontSize = 11.sp)
+        (kualitasAda + kualitasPilih).filter { it > 0 }
+            .distinct().sortedDescending().forEach { h ->
+                BarisPanel("${h}p", kualitasPilih == h,
+                    when (h) { 1080 -> "Full HD"; 720 -> "HD"; else -> null }) { onKualitas(h) }
+            }
         Spacer(Modifier.height(12.dp))
         JudulPanel("Subtitle")
         if (subMenempel) {
@@ -1279,19 +1296,25 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
 
 @Composable
 private fun JudulPanel(teks: String) {
-    Text(teks.uppercase(), color = Color(0xFF9A938C), fontSize = 11.sp,
+    Text(teks.uppercase(), color = Color(0xFF8E8C98), fontSize = 11.sp,
         fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
         modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp))
 }
 
 @Composable
-private fun BarisPanel(teks: String, aktif: Boolean, onKlik: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-        .background(if (aktif) Color(0x33E64B32) else Color.Transparent)
-        .clickable { onKlik() }.padding(horizontal = 12.dp, vertical = 10.dp),
+private fun BarisPanel(teks: String, aktif: Boolean, ket: String? = null,
+                       onKlik: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(if (aktif) Color(0x29FF4B33) else Color.Transparent)
+        .border(1.dp, if (aktif) Color(0x66FF4B33) else Color.Transparent,
+            RoundedCornerShape(16.dp))
+        .clickable { onKlik() }.padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(teks, Modifier.weight(1f), color = if (aktif) Putih else Color(0xFFCCCCCC),
+        Text(teks, Modifier.weight(1f), color = if (aktif) Putih else Color(0xFFD0CFD6),
             fontSize = 14.sp, fontWeight = if (aktif) FontWeight.Bold else FontWeight.Normal)
+        if (ket != null) Text(ket, color = if (aktif) Vermillion else Color(0xFF8E8C98),
+            fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(end = if (aktif) 8.dp else 0.dp))
         if (aktif) Icon(Icons.Filled.Check, null, tint = Vermillion,
             modifier = Modifier.size(18.dp))
     }

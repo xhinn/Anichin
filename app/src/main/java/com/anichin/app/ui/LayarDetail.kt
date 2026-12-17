@@ -233,7 +233,7 @@ private fun BarisStatistik(judul: Judul) {
                             modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(nilai, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+                    Text(nilai, fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp, color = Tinta)
                 }
                 Text(label, style = MaterialTheme.typography.bodySmall, color = TintaLembut)

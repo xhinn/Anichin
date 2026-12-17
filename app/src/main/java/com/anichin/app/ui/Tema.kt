@@ -9,11 +9,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Typography
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
@@ -28,23 +30,30 @@ object Mode {
 
 private fun w(terang: Long, gelap: Long) = Color(if (Mode.gelap) gelap else terang)
 
-val Krem: Color get() = w(0xFFFAF8F5, 0xFF0F0E0D)       // latar
-val KremGelap: Color get() = w(0xFFEDE9E3, 0xFF2A2724)  // isian lembut
-val Kartu: Color get() = w(0xFFFFFFFF, 0xFF1C1A18)
-val Tinta: Color get() = w(0xFF1A1715, 0xFFF3EFEA)
-val TintaLembut: Color get() = w(0xFF6F6861, 0xFFA8A099)
-val Vermillion: Color get() = w(0xFFD93A22, 0xFFE64B32)
-val Garis: Color get() = w(0xFFE8E3DC, 0xFF35312D)
+// Palet 2026: gelap sedalam OLED, terang bersih, aksen koral-merah hidup.
+val Krem: Color get() = w(0xFFF7F6F4, 0xFF0B0B0D)       // latar
+val KremGelap: Color get() = w(0xFFECEAE6, 0xFF222227)  // isian lembut
+val Kartu: Color get() = w(0xFFFFFFFF, 0xFF16161A)
+val Tinta: Color get() = w(0xFF16151A, 0xFFF4F3F6)
+val TintaLembut: Color get() = w(0xFF6B6975, 0xFF9E9CA8)
+val Vermillion: Color get() = w(0xFFE5361C, 0xFFFF4B33)
+val Garis: Color get() = w(0xFFE6E4E0, 0xFF2A2A31)
 val Putih = Color(0xFFFFFFFF) // selalu putih: di atas merah, poster, dan video
 
 private val tipografi = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 25.sp),
+    displaySmall = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.8).sp),
+    headlineMedium = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.3).sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+)
+
+private val bentuk = Shapes(
+    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 @Composable
@@ -63,7 +72,7 @@ fun TemaAnichin(isi: @Composable () -> Unit) {
         surfaceVariant = KremGelap, onSurfaceVariant = TintaLembut,
         outline = Garis,
     )
-    MaterialTheme(colorScheme = skema, typography = tipografi) {
+    MaterialTheme(colorScheme = skema, typography = tipografi, shapes = bentuk) {
         Surface(color = Krem, contentColor = Tinta, content = isi)
     }
 }
