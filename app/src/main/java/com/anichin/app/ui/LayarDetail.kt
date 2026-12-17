@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.anichin.app.data.Judul
 import com.anichin.app.data.Simpanan
+import com.anichin.app.data.DebugWaktu // DEBUG-WAKTU
 import com.anichin.app.data.Sumber
 import com.anichin.app.data.labelGenre
 import com.anichin.app.data.labelStatus
@@ -71,6 +72,10 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     // Pra-ambil calon + segmen pertama selagi penonton membaca detail.
     LaunchedEffect(judul.id) {
         val ep = Simpanan.progresJudul(ctx, judul.id)?.episode ?: judul.episodePertama
+        // Server menyiapkan calon+playlist selagi penonton di
+        // Detail, paralel pra-ambil HP: ketuk Putar sesudahnya
+        // menjawab dari cache server, bukan kerja dingin 1-5 dtk.
+        Sumber.hangatkanServer(judul.id, ep)
         Sumber.praAmbil(judul.id, ep, judul.cadanganId, judul.cadanganRute,
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
@@ -113,7 +118,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                         .clip(RoundedCornerShape(16.dp))
                         .background(Brush.horizontalGradient(
                             listOf(Color(0xFFE8472C), Color(0xFFD93A22))))
-                        .clickable { onPutar(epAktif) },
+                        .clickable { DebugWaktu.ketuk(); onPutar(epAktif) } // DEBUG-WAKTU,
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.PlayArrow, null, tint = Putih,
@@ -142,7 +147,8 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                 }
 
                 Spacer(Modifier.height(26.dp))
-                DaftarEpisode(judul.episodeTampil, epAktif, progres != null, onPutar)
+                DaftarEpisode(judul.episodeTampil, epAktif, progres != null,
+                        { DebugWaktu.ketuk(); onPutar(it) }) // DEBUG-WAKTU
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
             }
         }
