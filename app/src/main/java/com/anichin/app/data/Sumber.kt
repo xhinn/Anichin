@@ -248,7 +248,7 @@ object Sumber {
         // Pengecualian per judul ikut kunci cache: katalog berubah,
         // calon lama dengan aturan lama tidak boleh terpakai lagi.
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
-            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}" +
+            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}"
         // Pencarian lengkap latar tidak boleh dijawab cache balapan
         // sebagian: ember sumber lambat hilang lagi dari panel.
         if (!paksaSegar && !tungguSemua && kecualiHost.isEmpty())
