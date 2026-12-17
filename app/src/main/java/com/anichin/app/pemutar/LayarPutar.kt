@@ -56,9 +56,9 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -791,7 +791,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     // jatuh di bawah lipatan terpotong sehingga penonton melihat
     // tidak ada pilihan kualitas (laporan pengguna 2026-12-16).
     Box(Modifier.fillMaxSize()) {
-    // Cincin ditunda 0,5 detik agar tidak berkedip; peringatan lambat setelah 8 detik.
+    // Cincin ditunda 0,5 detik agar tidak berkedip; tanpa pesan tambahan.
     var tersendat by remember { mutableStateOf(false) }
     DisposableEffect(player) {
         val pendengar = object : Player.Listener {
@@ -804,11 +804,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     }
     val sibuk = !gagal && (memuat || tersendat || (!bingkai && calon.isNotEmpty()))
     var cincin by remember { mutableStateOf(false) }
-    var lambat by remember { mutableStateOf(false) }
-    var percobaan by remember { mutableIntStateOf(0) }
-    LaunchedEffect(sibuk, percobaan) {
-        cincin = false; lambat = false
-        if (sibuk) { delay(500); cincin = true; delay(7500); lambat = true }
+    LaunchedEffect(sibuk) {
+        cincin = false
+        if (sibuk) { delay(500); cincin = true }
     }
 
     var tampil by remember { mutableStateOf(true) }
@@ -843,17 +841,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (cincin && sibuk)
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp),
                     color = Putih, strokeWidth = 2.dp)
-            if (lambat && sibuk) Row(Modifier.align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 12.dp, bottom = 44.dp)
-                .clip(RoundedCornerShape(999.dp)).background(Color(0xE62B272B))
-                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Sambungan lambat", color = Putih, fontSize = 13.sp)
-                Spacer(Modifier.size(14.dp))
-                Text("Coba lagi", Modifier.clip(RoundedCornerShape(999.dp)).background(Putih)
-                    .clickable { percobaan++; cobaLagi() }.padding(14.dp, 6.dp),
-                    color = Color(0xFF1A1715), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
             // Padding samping lebar: teks galat tidak menimpa ikon atas
             // (laporan pengguna 2026-12-16, teks tertutup ikon pengaturan).
             if (gagal) Column(Modifier.align(Alignment.Center)
@@ -905,7 +892,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     verticalAlignment = Alignment.CenterVertically) {
                     IkonDatar(Icons.AutoMirrored.Filled.ArrowBack) { onKembali() }
                     Spacer(Modifier.weight(1f))
-                    IkonDatar(Icons.Filled.Tune) { panel = !panel; ketukan++ }
+                    val putaran by animateFloatAsState(if (panel) 90f else 0f, tween(250),
+                        label = "roda")
+                    Box(Modifier.rotate(putaran)) {
+                        IkonDatar(Icons.Outlined.Settings) { panel = !panel; ketukan++ }
+                    }
                 }
                 if (!gagal && bingkai && !sibuk) Row(Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
@@ -969,18 +960,18 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             }
         }
         if (!layarPenuh) Column(Modifier.weight(1f).verticalScroll(gulir)
-            .padding(horizontal = 20.dp, vertical = 18.dp)) {
+            .padding(horizontal = 16.dp, vertical = 12.dp)) {
             // Judul di kiri, tombol Berikutnya di kanan, tepat di bawah pemutar.
             // Tanpa teks "Episode x dari y".
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(judul.judul, Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 judul.episodeSesudah(episode)?.let { berikut ->
                     Spacer(Modifier.size(12.dp))
                     Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Vermillion)
                         .clickable { onEpisode(berikut) }
-                        .padding(start = 16.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("Berikutnya", color = Putih, fontSize = 13.sp,
                             fontWeight = FontWeight.Bold)
@@ -1001,37 +992,22 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 }
             }
             if (info.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    info.forEachIndexed { i, t ->
-                        Text(t, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (i == 0 && t.startsWith("★")) Vermillion else TintaLembut,
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp))
-                                .background(Kartu).padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                }
+                Spacer(Modifier.height(4.dp))
+                Text(info.joinToString("  ·  "), fontSize = 12.sp, color = TintaLembut,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val sinopsis = remember(judul.sinopsis) { bersihSinopsisPutar(judul.sinopsis) }
             if (sinopsis.isNotBlank()) {
                 var buka by remember { mutableStateOf(false) }
-                val panjang = sinopsis.length > 180
-                Spacer(Modifier.height(18.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .background(Kartu).animateContentSize()
-                    .clickable(enabled = panjang) { buka = !buka }.padding(16.dp)) {
-                    Text("Sinopsis", style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text(sinopsis, style = MaterialTheme.typography.bodyMedium,
-                        color = TintaLembut,
-                        maxLines = if (buka || !panjang) Int.MAX_VALUE else 4,
+                val panjang = sinopsis.length > 90
+                Column(Modifier.fillMaxWidth().animateContentSize()
+                    .clickable(enabled = panjang) { buka = !buka }.padding(top = 10.dp)) {
+                    Text(sinopsis, fontSize = 13.sp, lineHeight = 19.sp, color = TintaLembut,
+                        maxLines = if (buka || !panjang) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis)
-                    if (panjang) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(if (buka) "Sembunyikan" else "Selengkapnya", color = Vermillion,
-                            fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
+                    if (panjang) Text(if (buka) "Sembunyikan" else "Selengkapnya",
+                        color = Vermillion, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp))
                 }
             }
             // Grid episode dipertahankan di bawah sinopsis: penonton
@@ -1054,7 +1030,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     }
                 }
             }
-            Spacer(Modifier.height(22.dp))
+            Box(Modifier.padding(vertical = 14.dp).fillMaxWidth().height(1.dp)
+                .background(TintaLembut.copy(alpha = 0.2f)))
             BagianKomentar(komentar)
             Spacer(Modifier.height(24.dp))
         }
