@@ -1,5 +1,15 @@
 package com.anichin.app.ui
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.core.animateFloatAsState
+import android.app.Activity
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.compose.BackHandler
@@ -149,9 +159,14 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
             containerColor = Krem,
             bottomBar = { NavigasiBawah(tab) { fokusCari = false; tab = it } },
         ) { pad ->
+            // Beranda digambar penuh sampai belakang status bar; layar lain
+            // tetap mulai di bawahnya.
+            val atas = if (tab == 0 && daftar?.isNotEmpty() == true) 0.dp
+                else pad.calculateTopPadding()
             Box(Modifier.fillMaxSize()
-                .padding(top = pad.calculateTopPadding())
-                .consumeWindowInsets(pad)) {
+                .padding(top = atas)
+                .consumeWindowInsets(PaddingValues(top = atas,
+                    bottom = pad.calculateBottomPadding()))) {
                 simpan.SaveableStateProvider("tab$tab") { when {
                     daftar == null -> KerangkaBeranda()
                     daftar.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
@@ -186,7 +201,7 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth()
             .shadow(14.dp, RoundedCornerShape(32.dp), clip = false,
                 ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-            .background(Kartu.copy(alpha = 0.94f), RoundedCornerShape(32.dp))
+            .background(Kartu.copy(alpha = 0.98f), RoundedCornerShape(32.dp))
             .border(1.dp, Garis, RoundedCornerShape(32.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -263,7 +278,23 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val jam = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"
         jam < 19 -> "Selamat sore"; else -> "Selamat malam" }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = ruangBawah())) {
+    // Status bar transparan di paling atas, baru berlatar setelah digulir.
+    val gulir = rememberLazyListState()
+    val tergulir by remember { derivedStateOf {
+        gulir.firstVisibleItemIndex > 0 || gulir.firstVisibleItemScrollOffset > 8 } }
+    val pekat by animateFloatAsState(if (tergulir) 1f else 0f, tween(200), label = "statusBar")
+    // Di atas banner gelap ikon harus terang, termasuk pada mode terang.
+    val tampilan = LocalView.current
+    val gelap = Mode.gelap
+    DisposableEffect(gelap, tergulir) {
+        val bilah = (tampilan.context as? Activity)?.window
+            ?.let { WindowCompat.getInsetsController(it, tampilan) }
+        bilah?.isAppearanceLightStatusBars = !gelap && tergulir
+        onDispose { bilah?.isAppearanceLightStatusBars = !gelap }
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = gulir,
+        contentPadding = PaddingValues(bottom = ruangBawah())) {
         // Bagian atas: latar poster buram, bar atas transparan (nama + cari
         // + notifikasi), kartu poster di tengah dengan tetangga mengintip.
         item {
@@ -425,6 +456,9 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         baris("Rilis Terbaru", terbaru)
         baris("Populer", populer)
         baris("Film", film)
+    }
+    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+        .graphicsLayer { alpha = pekat }.background(Krem))
     }
 }
 

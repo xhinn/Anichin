@@ -6,5 +6,8 @@ import coil.ImageLoaderFactory
 
 class AnichinApp : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this).crossfade(true).build()
+        ImageLoader.Builder(this)
+            // Poster dipakai dari cache disk walau server menyuruh unduh ulang.
+            .respectCacheHeaders(false)
+            .crossfade(true).build()
 }
