@@ -39,6 +39,13 @@ object Katalog {
     // bersih Frieren/Black Clover/One Piece/Link Click 2026-12-17): alamat
     // proxy dari aturan Pages kunci "nekowatch".
     @Volatile var basisNekowatch = "https://nekowatch.xyz"
+    // Sumber donghua mandiri kedelapan (rajadonghua, gudang MP4
+    // sendiri beda dari semua sumber lama, frame 3 titik bersih
+    // Link Click/Immortal King S2/S3/S4/King's Avatar ep1
+    // 2026-12-17): hanya episode gratisnya, sisanya VIP tidak
+    // pernah ditampilkan. Alamat dari aturan Pages kunci
+    // "rajadonghua".
+    @Volatile var basisRajadonghua = "https://rajadonghua.com"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -69,6 +76,7 @@ object Katalog {
                 o.optString("kickass").takeIf { it.startsWith("https://") }?.let { basisKickass = it.trimEnd('/') }
                 o.optString("shikai").takeIf { it.startsWith("https://") }?.let { basisShikai = it.trimEnd('/') }
                 o.optString("nekowatch").takeIf { it.startsWith("https://") }?.let { basisNekowatch = it.trimEnd('/') }
+                o.optString("rajadonghua").takeIf { it.startsWith("https://") }?.let { basisRajadonghua = it.trimEnd('/') }
             }
         }
         val segar = runCatching {

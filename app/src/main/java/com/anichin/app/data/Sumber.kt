@@ -429,7 +429,16 @@ object Sumber {
             // sampai batas masing-masing (gagal jujur, bukan menyerah
             // dini). Berlaku semua judul/episode, bukan satu judul.
             val kanalSumber = Channel<List<Calon>>(Channel.UNLIMITED)
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai, strmcx)
+            // Sumber donghua mandiri kedelapan dicari paralel juga:
+            // gudang MP4 sendiri, hanya judul donghua yang katalog
+            // tandai bersihTambahan dan hanya episode gratisnya.
+            val rajadonghua = lingkupSumber.async {
+                withTimeoutOrNull(20000) {
+                    mentahRajadonghua(id, episode, judulTeks, donghua,
+                        kecualiHost, bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai, strmcx, rajadonghua)
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
                     kanalSumber.trySend(runCatching { tugas.await() }
@@ -1459,6 +1468,132 @@ object Sumber {
             penyedia = "strmcx", server = "STRM.CX",
             bersih = bersih, geserSubMs = geser ?: 0L,
             cadangan = true, selaras = geser != null, audioJpn = true))
+    }
+
+
+    /**
+     * Calon sumber donghua mandiri kedelapan (rajadonghua): API JSON
+     * publik tanpa login, MP4 progresif faststart Range 206 di
+     * gudang sendiri (host media-nya beda dari semua sumber lama),
+     * kualitas nyata 1080/720/480/360 per berkas, sub Indonesia SRT
+     * terpisah. Frame 3 titik bersih terbukti 2026-12-17 di Link
+     * Click E1, Immortal King S2/S3/S4 E1, King's Avatar E1; offset
+     * median SRT terhadap sub katalog -0,10..+0,19 dtk.
+     * Hanya donghua yang katalog tandai bersihTambahan
+     * "rajadonghua" (gerbang frame per judul) dan hanya episode
+     * is_free: episode VIP menjawab 403 dan tidak pernah
+     * ditampilkan ke penonton. Selaras hanya bila timing SRT
+     * Indonesia calon cocok sub katalog (buktikanSelaras); yang
+     * digambar penonton tetap sub Indonesia katalog.
+     * Alamat dari aturan Pages kunci "rajadonghua".
+     */
+    private fun mentahRajadonghua(id: Int, episode: Int, judulTeks: String,
+                                  donghua: Boolean, kecualiHost: Set<String>,
+                                  bersihTambahan: List<String>,
+                                  tolakPenyedia: List<String>): List<Calon> {
+        if (!donghua || "rajadonghua" in tolakPenyedia ||
+            "rajadonghua" !in bersihTambahan) return emptyList()
+        val basis = Katalog.basisRajadonghua
+        if (runCatching { java.net.URI(basis).host }.getOrNull() in kecualiHost) {
+            return emptyList()
+        }
+        // API-nya lambat (terukur 3-17 dtk dari mesin uji): batas
+        // per permintaan longgar, tugasnya paralel dan tidak menahan
+        // calon bersih sumber lain yang sudah siap.
+        val klien = Katalog.http.newBuilder()
+            .callTimeout(12, TimeUnit.SECONDS).build()
+        fun json(url: String): JSONObject? = runCatching {
+            klien.newCall(Request.Builder().url(url)
+                .header("User-Agent", UA)
+                .header("Accept", "application/json").build())
+                .execute().use { r ->
+                    if (r.isSuccessful) JSONObject(r.body?.string() ?: "")
+                    else null }
+        }.getOrNull()
+        // Slug dari judul katalog: musim dari akhir judul, slug
+        // musim lain tidak boleh tertukar (Link Click S1 vs S2).
+        val musim = Regex("""(?i)season\s*(\d+)""").find(judulTeks)
+            ?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        val dasarJudul = judulTeks.replace(
+            Regex("""(?i)\s*season\s*\d+\s*$"""), "").trim()
+        val slugDasar = dasarJudul.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        if (slugDasar.isBlank()) return emptyList()
+        val cari = json("$basis/api/v1/search?q=" +
+            URLEncoder.encode(dasarJudul, "UTF-8")) ?: return emptyList()
+        val hasil = cari.optJSONArray("data") ?: return emptyList()
+        var slug = ""
+        for (i in 0 until hasil.length()) {
+            val calonSlug = hasil.optJSONObject(i)?.optString("slug") ?: continue
+            val bersihSlug = calonSlug.removePrefix("bilibili-")
+                .removePrefix("wetv-").removePrefix("iqiyi-")
+            val ekor = Regex("""(?:-s(\d+)|-(\d+))$""").find(bersihSlug)
+            val musimSlug = ekor?.let {
+                (it.groupValues[1].ifBlank { it.groupValues[2] })
+                    .toIntOrNull() } ?: 1
+            val dasarSlug = if (ekor == null) bersihSlug
+                else bersihSlug.removeSuffix(ekor.value)
+            if (musimSlug == musim &&
+                (dasarSlug == slugDasar || dasarSlug.endsWith("-$slugDasar"))) {
+                slug = calonSlug; break
+            }
+        }
+        if (slug.isBlank()) return emptyList()
+        val eps = json("$basis/api/v1/donghua/$slug/episodes?limit=200&page=1")
+            ?.optJSONArray("data") ?: return emptyList()
+        var uuid = ""
+        for (i in 0 until eps.length()) {
+            val e = eps.optJSONObject(i) ?: continue
+            if (e.optInt("episode_number") == episode) {
+                // Hanya episode gratis; VIP tidak pernah dicoba.
+                if (e.optBoolean("is_free")) uuid = e.optString("id")
+                break
+            }
+        }
+        if (uuid.isBlank()) return emptyList()
+        val stream = json("$basis/api/v1/episode/$uuid/stream")
+            ?.optJSONObject("data") ?: return emptyList()
+        val subs = mutableListOf<SubBerkas>()
+        val arrSub = stream.optJSONArray("subtitles")
+        if (arrSub != null) for (i in 0 until arrSub.length()) {
+            val sub = arrSub.optJSONObject(i) ?: continue
+            if (sub.optString("lang") != "id") continue
+            var berkas = sub.optString("url")
+            if (berkas.isBlank()) continue
+            if (berkas.startsWith("/")) berkas = basis + berkas
+            subs += SubBerkas("id", berkas)
+            break
+        }
+        if (subs.isEmpty()) return emptyList()
+        val geser = buktikanSelaras(id, episode, subs,
+            mapOf("Referer" to "$basis/"))
+        // Satu calon per kualitas nyata (berkas MP4 terpisah):
+        // memilih ember di panel pindah ke berkas kualitas itu.
+        // Urutan 720 dulu supaya calon pertama tidak berat di 4G.
+        val kualitas = stream.optJSONArray("qualities") ?: return emptyList()
+        val daftar = mutableListOf<Pair<Int, String>>()
+        for (i in 0 until kualitas.length()) {
+            val q = kualitas.optJSONObject(i) ?: continue
+            val tinggi = q.optInt("height")
+            var url = q.optString("url")
+            if (tinggi !in 1..1080 || url.isBlank()) continue
+            if (url.startsWith("/")) url = basis + url
+            if (!url.contains(".mp4")) continue
+            daftar += tinggi to url
+        }
+        return daftar.distinctBy { it.first }
+            .sortedBy { if (it.first == 720) 0 else it.first }
+            .map { (tinggi, url) ->
+                Calon(url, "$basis/", "${tinggi}p", tinggi = tinggi,
+                    kualitas = listOf(tinggi),
+                    // SRT Indonesia hanya bukti selaras; yang
+                    // digambar penonton sub Indonesia katalog.
+                    subs = emptyList(), dub = false,
+                    headers = mapOf("Referer" to "$basis/"),
+                    penyedia = "rajadonghua", server = "RajaDonghua",
+                    bersih = true, geserSubMs = geser ?: 0L,
+                    cadangan = true, selaras = geser != null)
+            }
     }
 
     /**
