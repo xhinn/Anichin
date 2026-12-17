@@ -334,7 +334,8 @@ object Sumber {
         // Pengecualian per judul ikut kunci cache: katalog berubah,
         // calon lama dengan aturan lama tidak boleh terpakai lagi.
         val kunciCache = "$id/$episode/${bersihTambahan.joinToString(",")}" +
-            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}"
+            "/${tolakPenyedia.joinToString(",")}/${cadanganEpisode.joinToString(",")}" +
+            "/$cadanganId/$cadanganRute/$donghua"
         // Pencarian lengkap latar tidak boleh dijawab cache balapan
         // sebagian: ember sumber lambat hilang lagi dari panel.
         if (!paksaSegar && !tungguSemua && kecualiHost.isEmpty())
@@ -728,8 +729,16 @@ object Sumber {
     // AniList). Salah id = salah judul, tidak boleh ditebak.
     private val cacheAnilist = mutableMapOf<Int, Int>()
 
-    private fun idAnilist(id: Int, judulTeks: String): Int =
-        synchronized(cacheAnilist) { idAnilistDalam(id, judulTeks) }
+    private fun idAnilist(id: Int, judulTeks: String,
+                          donghua: Boolean = false): Int {
+        // Id katalog donghua sudah id AniList (21840 Hitori, 126357
+        // Immortal King): lookup GraphQL yang kena 403/lambat di 4G
+        // mematikan semua sumber alternatif donghua sekaligus dan
+        // menyisakan sumber utama lambat (gagal 0:00 pengguna
+        // 2026-12-17). Donghua langsung pakai id katalog.
+        if (donghua) return id
+        return synchronized(cacheAnilist) { idAnilistDalam(id, judulTeks) }
+    }
 
     private fun idAnilistDalam(id: Int, judulTeks: String): Int {
         cacheAnilist[id]?.let { return it }
@@ -870,7 +879,7 @@ object Sumber {
                     null } }
         }.onFailure { Log.w("UjiPutar", "pintu-cepat galat ${it.javaClass.simpleName} " +
             url.substringBefore('?')) }.getOrNull()
-        val anilistId = idAnilist(id, judulTeks)
+        val anilistId = idAnilist(id, judulTeks, donghua)
         if (anilistId <= 0) return emptyList()
         val embedUrl = "$basis/stream/ani/$anilistId/$episode/sub"
         val embed = teks(embedUrl, mapOf("Referer" to "https://anikoto.cz/"))
@@ -943,7 +952,7 @@ object Sumber {
             "Sec-Fetch-Site" to "same-origin",
             "sec-ch-ua" to "\"Chromium\";v=\"131\", \"Google Chrome\";v=\"131\"",
             "sec-ch-ua-mobile" to "?1", "sec-ch-ua-platform" to "\"Android\"")
-        val anilistId = idAnilist(id, judulTeks)
+        val anilistId = idAnilist(id, judulTeks, donghua)
         if (anilistId <= 0) return emptyList()
         val slugJson = ambilJson("$basis/api/media/anime/slugs?ids=$anilistId", hdr)
             ?: return emptyList()
@@ -1308,7 +1317,7 @@ object Sumber {
                              bersihTambahan: List<String>,
                              tolakPenyedia: List<String>): List<Calon> {
         if ("shikai" in tolakPenyedia) return emptyList()
-        val anilistId = idAnilist(id, judulTeks)
+        val anilistId = idAnilist(id, judulTeks, donghua)
         if (anilistId <= 0) return emptyList()
         val basis = Katalog.basisShikai
         val urlApi = "$basis/api/stream/direct?animeId=$anilistId" +
@@ -1325,19 +1334,33 @@ object Sumber {
         }
         val subs = mutableListOf<SubBerkas>()
         val arr = j.optJSONArray("subtitles")
+        // Trek dialog Inggris: labelnya berputar antar judul
+        // ("Full Subtitles", "English Full Dialogue",
+        // "English (United States)", "Track 3 (ENG)") — mengunci
+        // satu label mematikan calon bersih+selaras terbukti frame
+        // (Hitori ep1/ep2, gerbang 2026-12-17). Signs/Songs,
+        // Episode Name, dan Dubtitle AI tetap haram (gerbang trek);
+        // bukti selaras cue tetap penentu menang.
+        var trekTerbaik: Pair<Int, String>? = null
         if (arr != null) for (i in 0 until arr.length()) {
             val s = arr.optJSONObject(i) ?: continue
             if (s.optString("language") != "en") continue
             val label = s.optString("label")
-            // Hanya trek dialog penuh: Signs/Songs, Episode Name,
-            // dan Dubtitle AI bukan dialog (gerbang trek).
-            if (!label.contains("Full Subtitles", ignoreCase = true)) continue
+            val l = label.lowercase()
+            if ("sign" in l || "song" in l || "episode name" in l ||
+                "dubtitle" in l) continue
             var berkas = s.optString("url")
             if (berkas.isBlank()) continue
             if (berkas.startsWith("/")) berkas = basis + berkas
-            subs += SubBerkas("en", berkas)
-            break
+            val skor = when {
+                "full subtitles" in l || "full dialogue" in l -> 0
+                "english" in l -> 1
+                else -> 2
+            }
+            if (trekTerbaik == null || skor < trekTerbaik.first)
+                trekTerbaik = skor to berkas
         }
+        trekTerbaik?.let { subs += SubBerkas("en", it.second) }
         val bersih = subs.isNotEmpty() &&
             (!donghua || "shikai" in bersihTambahan)
         val headers = mapOf("Referer" to "https://flixcloud.cc/")
@@ -1349,8 +1372,10 @@ object Sumber {
             subs = emptyList(), dub = false, headers = headers,
             penyedia = "shikai", server = "Karl - 2",
             bersih = bersih, geserSubMs = geser ?: 0L,
-            cadangan = true, selaras = geser != null, audioJpn = true,
-            kunciPlaylist = kunci))
+            cadangan = true, selaras = geser != null,
+            // Donghua audio native Mandarin: preferensi jpn bisa
+            // memilih rendition English sebagai dub tanpa sadar.
+            audioJpn = !donghua, kunciPlaylist = kunci))
     }
 
     /**
@@ -1673,4 +1698,5 @@ object Sumber {
     }
 
 }
+
 
