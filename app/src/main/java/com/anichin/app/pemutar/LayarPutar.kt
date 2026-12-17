@@ -74,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.geometry.Offset
@@ -207,6 +208,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var pilihanSub by remember { mutableStateOf("id") }
     var panel by remember { mutableStateOf(false) }
     var main by remember { mutableStateOf(false) }
+    // Niat putar (bukan hasil buffering): ikon play/pause dan auto-sembunyi
+    // tidak berkedip saat video tersendat.
+    var ingin by remember { mutableStateOf(true) }
     var posisi by remember { mutableLongStateOf(0L) }
     var durasi by remember { mutableLongStateOf(0L) }
     var layarPenuh by layarPenuhState
@@ -215,6 +219,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     LaunchedEffect(judul.id, episode, durasi > 0) {
         if (durasi > 0) pembuka = AniList.pembuka(judul.id, episode, durasi)
     }
+    // Kembali saat menu pengaturan terbuka: tutup menu dulu, bukan keluar pemutar.
+    BackHandler(panel) { panel = false }
     // Saat layar penuh, Kembali hanya keluar dari layar penuh.
     BackHandler(layarPenuh) {
         layarPenuh = false
@@ -629,6 +635,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     DisposableEffect(player) {
         val pendengar = object : Player.Listener {
             override fun onIsPlayingChanged(p: Boolean) { main = p }
+            override fun onPlayWhenReadyChanged(p: Boolean, alasan: Int) { ingin = p }
             override fun onRenderedFirstFrame() {
                 bingkai = true; gagal = false; memuat = false
                 // Frame pertama = host terbukti sehat di jaringan HP
@@ -763,8 +770,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
 
     var tampil by remember { mutableStateOf(true) }
     var ketukan by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tampil, main, ketukan, panel) {
-        if (tampil && main && !panel) { delay(3500); tampil = false }
+    LaunchedEffect(tampil, ingin, ketukan, panel) {
+        if (tampil && ingin && !panel) { delay(3500); tampil = false }
     }
     Column(Modifier.fillMaxSize().background(if (layarPenuh) Color.Black else Krem)) {
         Box(Modifier.fillMaxWidth()
@@ -817,6 +824,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     Text("Coba lagi", color = Color(0xFF1A1715), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
+            val kontrolTampil = tampil || !ingin || gagal || !bingkai
             // Overlay hanya di stream bersih; stream bersub menempel tidak
             // ditimpa overlay (sub ganda, laporan Your Name 1:12).
             if (calon.getOrNull(indeks)?.let { it.bersih && !it.subMenempel } == true)
@@ -826,7 +834,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     if (pilihanSub == "id")
                         (calon.getOrNull(indeks)?.geserSubMs ?: 0L) else 0L)
                     ?.let { cue ->
-                    SubOverlay(cue.teks, layarPenuh, Modifier.align(Alignment.BottomCenter))
+                    SubOverlay(cue.teks, layarPenuh, Modifier.align(Alignment.BottomCenter),
+                        kontrol = kontrolTampil)
                 }
             pembuka?.takeIf { posisi in it.first until it.last }?.let { r ->
                 if (!sudahLewati && Simpanan.pengaturan(ctx, "lewati", false)) LaunchedEffect(r) {
@@ -839,7 +848,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             }
             // Kontrol modern: muncul saat ketuk, hilang sendiri 3,5 dtk
             // saat video main; selalu tampil saat jeda/memuat/gagal.
-            val kontrolTampil = tampil || !main || gagal || !bingkai
             val aKontrol by animateFloatAsState(if (kontrolTampil) 1f else 0f,
                 tween(220), label = "kontrol")
             if (aKontrol > 0.01f) Box(Modifier.fillMaxSize().alpha(aKontrol)) {
@@ -859,9 +867,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     IkonDatar(Icons.Filled.Replay10, 52, 34) {
                         player.seekTo((posisi - 10000).coerceAtLeast(0)); ketukan++ }
                     Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0x66000000))
-                        .clickable { if (main) player.pause() else player.play(); ketukan++ },
+                        .clickable { if (ingin) player.pause() else player.play(); ketukan++ },
                         Alignment.Center) {
-                        Icon(if (main) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
+                        Icon(if (ingin) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
                             tint = Putih, modifier = Modifier.size(38.dp))
                     }
                     IkonDatar(Icons.Filled.Forward10, 52, 34) {
@@ -874,9 +882,17 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     .padding(start = 16.dp, end = 6.dp, top = 18.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(waktu(posisi), color = Putih, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    val pecah = if (durasi > 0) (posisi.toFloat() / durasi).coerceIn(0f, 1f) else 0f
+                    val pecahPosisi = if (durasi > 0) (posisi.toFloat() / durasi).coerceIn(0f, 1f) else 0f
+                    // Selama digeser, thumb mengikuti jari (bukan posisi pemutar yang
+                    // masih lama); seek dilakukan sekali saat jari dilepas.
+                    var geser by remember { mutableStateOf<Float?>(null) }
+                    val pecah = geser ?: pecahPosisi
                     Slider(value = pecah,
-                        onValueChange = { if (durasi > 0) { player.seekTo((it * durasi).toLong()); ketukan++ } },
+                        onValueChange = { geser = it; ketukan++ },
+                        onValueChangeFinished = {
+                            geser?.let { if (durasi > 0) player.seekTo((it * durasi).toLong()) }
+                            geser = null
+                        },
                         modifier = Modifier.weight(1f).height(32.dp).padding(horizontal = 8.dp),
                         thumb = { Box(Modifier.size(12.dp).clip(CircleShape).background(Vermillion)) },
                         track = {
@@ -1027,20 +1043,25 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
 }
 
 /**
- * Overlay subtitle gaya aplikasi besar: tanpa latar hitam lebar,
- * teks putih ber-outline hitam tipis + bayangan halus, bawah tengah
- * tepat di atas seek bar, maks 2 baris, tidak menutupi kontrol tengah.
- * Jarak bawah potret 50dp: bar bawah kompak satu baris ±44dp, sub duduk
- * tepat di atasnya tanpa menimpa seek bar (laporan Your Name 1:12) dan
- * tanpa naik ke kontrol tengah (laporan sub latar hitam sebelumnya).
+ * Overlay subtitle: putih ber-outline hitam tipis, bawah tengah, maks 2 baris.
+ * Posisi mengikuti kontrol: saat bar bawah tampil, sub duduk tepat di atas
+ * seek bar; saat kontrol hilang, sub turun ke dekat tepi bawah video (seperti
+ * pemutar lain) supaya tidak menutupi wajah/adegan. Turun-naik dianimasikan.
  */
 @Composable
-fun SubOverlay(teks: String, layarPenuh: Boolean, modifier: Modifier = Modifier) {
+fun SubOverlay(teks: String, layarPenuh: Boolean, modifier: Modifier = Modifier,
+               kontrol: Boolean = true) {
+    val bawah by animateDpAsState(when {
+        layarPenuh && kontrol -> 50.dp
+        layarPenuh -> 20.dp
+        kontrol -> 38.dp
+        else -> 10.dp
+    }, tween(220), label = "posisiSub")
     val ukuran = if (layarPenuh) 19.sp else 15.sp
     val tinggiBaris = if (layarPenuh) 25.sp else 20.sp
     Box(modifier.fillMaxWidth()
         .padding(horizontal = 28.dp)
-        .padding(bottom = if (layarPenuh) 58.dp else 50.dp),
+        .padding(bottom = bawah),
         contentAlignment = Alignment.Center) {
         // Lapisan outline: teks yang sama digambar stroke hitam tipis.
         Text(teks, maxLines = 2, overflow = TextOverflow.Ellipsis,

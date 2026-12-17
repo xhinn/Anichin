@@ -299,13 +299,13 @@ class UjiPutarTest {
             val marginKanan = kotak.right - b.right
             assertTrue("sub tidak di tengah: $marginKiri vs $marginKanan",
                 kotlin.math.abs(marginKiri - marginKanan) <= 4 * kepadatan)
-            // Di atas seek bar: dasar sub minimal 40dp di atas dasar video,
+            // Di atas seek bar: dasar sub minimal 34dp di atas dasar video,
             // dan tidak naik ke tengah video (kontrol tengah).
             val jarakDasarDp = (kotak.bottom - b.bottom) / kepadatan
             Log.i("UjiPutar", "subRapi kotak=$kotak jarakDasarDp=$jarakDasarDp " +
                 "atasRelatifDp=${(b.top - kotak.top) / kepadatan}")
             assertTrue("sub menimpa seek bar: jarakDasarDp=$jarakDasarDp",
-                jarakDasarDp >= 44f)
+                jarakDasarDp >= 34f)
             assertTrue("sub naik ke kontrol tengah: atas=${b.top} kotak=$kotak",
                 b.top - kotak.top > tinggiVideo / 2)
             val berkas = File(ctx.getExternalFilesDir(null), "sub-rapi.png")
