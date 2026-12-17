@@ -1,6 +1,9 @@
 package com.anichin.app.data
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CompletableDeferred
@@ -104,6 +107,91 @@ object Sumber {
     // Cache calon 5 menit: pra-ambil di Detail membuat ketuk Putar langsung jalan.
     private val cacheCalon = mutableMapOf<String, Pair<Long, List<Calon>>>()
 
+    // Siap-±1-detik tanpa server penyiap: calon bersih+selaras yang
+    // sudah terbukti mengalir disimpan di HP (umur 45 menit) supaya
+    // buka aplikasi lagi / ketuk judul yang sama tidak mencari dari
+    // nol. Hanya calon bersih+selaras bukan dub yang disimpan;
+    // sebelum dipakai segmen pertamanya divalidasi ulang, gagal =
+    // dibuang dan balapan segar jalan (kegagalan tidak dikunci).
+    @Volatile private var konteks: Context? = null
+    private const val UMUR_PERSISTEN_MS = 45L * 60 * 1000
+
+    private fun prefsCalon() = konteks?.getSharedPreferences(
+        "calon-siap", Context.MODE_PRIVATE)
+
+    private fun calonKeJson(c: Calon): JSONObject = JSONObject()
+        .put("url", c.url).put("referer", c.referer).put("label", c.label)
+        .put("tinggi", c.tinggi).put("kualitas", JSONArray(c.kualitas))
+        .put("subs", JSONArray(c.subs.map {
+            JSONObject().put("lang", it.lang).put("url", it.url) }))
+        .put("dub", c.dub)
+        .put("headers", JSONObject(c.headers))
+        .put("cepatMs", c.cepatMs).put("penyedia", c.penyedia)
+        .put("server", c.server).put("bersih", c.bersih)
+        .put("cadangan", c.cadangan).put("geserSubMs", c.geserSubMs)
+        .put("selaras", c.selaras).put("subMenempel", c.subMenempel)
+        .put("audioJpn", c.audioJpn).put("kunciPlaylist", c.kunciPlaylist)
+
+    private fun calonDariJson(o: JSONObject): Calon? = runCatching {
+        val hdr = mutableMapOf<String, String>()
+        o.optJSONObject("headers")?.let { h ->
+            h.keys().forEach { hdr[it] = h.optString(it) } }
+        val kual = o.optJSONArray("kualitas")
+        val subs = o.optJSONArray("subs")
+        Calon(url = o.optString("url"), referer = o.optString("referer"),
+            label = o.optString("label"), tinggi = o.optInt("tinggi"),
+            kualitas = if (kual == null) emptyList()
+                else List(kual.length()) { kual.optInt(it) },
+            subs = if (subs == null) emptyList() else List(subs.length()) {
+                val s = subs.getJSONObject(it)
+                SubBerkas(s.optString("lang"), s.optString("url")) },
+            dub = o.optBoolean("dub"), headers = hdr,
+            cepatMs = o.optLong("cepatMs", Long.MAX_VALUE),
+            penyedia = o.optString("penyedia"), server = o.optString("server"),
+            bersih = o.optBoolean("bersih"),
+            cadangan = o.optBoolean("cadangan"),
+            geserSubMs = o.optLong("geserSubMs"),
+            selaras = o.optBoolean("selaras"),
+            subMenempel = o.optBoolean("subMenempel"),
+            audioJpn = o.optBoolean("audioJpn"),
+            kunciPlaylist = o.optString("kunciPlaylist"))
+            .takeIf { it.url.isNotBlank() && it.bersih && it.selaras && !it.dub }
+    }.getOrNull()
+
+    private fun simpanPersisten(kunci: String, daftar: List<Calon>) {
+        val siap = daftar.filter { it.bersih && it.selaras && !it.dub }.take(6)
+        if (siap.isEmpty()) return
+        runCatching {
+            val p = prefsCalon() ?: return
+            val isi = JSONObject().put("waktu", System.currentTimeMillis())
+                .put("calon", JSONArray(siap.map { calonKeJson(it) }))
+            val e = p.edit().putString(kunci, isi.toString())
+            // Pangkas entri tertua supaya simpanan tidak membengkak.
+            val semua = p.all.entries.mapNotNull { (k, v) ->
+                (v as? String)?.let { t -> runCatching {
+                    k to JSONObject(t).optLong("waktu") }.getOrNull() } }
+            if (semua.size > 40) semua.sortedBy { it.second }
+                .take(semua.size - 40).forEach { e.remove(it.first) }
+            e.apply()
+        }
+    }
+
+    private fun bacaPersisten(kunci: String): List<Calon> = runCatching {
+        val p = prefsCalon() ?: return emptyList()
+        val teks = p.getString(kunci, null) ?: return emptyList()
+        val o = JSONObject(teks)
+        if (System.currentTimeMillis() - o.optLong("waktu") > UMUR_PERSISTEN_MS) {
+            p.edit().remove(kunci).apply(); return emptyList()
+        }
+        val arr = o.optJSONArray("calon") ?: return emptyList()
+        List(arr.length()) { calonDariJson(arr.getJSONObject(it)) }
+            .filterNotNull()
+    }.getOrDefault(emptyList())
+
+    private fun hapusPersisten(kunci: String) {
+        runCatching { prefsCalon()?.edit()?.remove(kunci)?.apply() }
+    }
+
     // Cache segmen di HP (256 MB): segmen yang sudah diunduh pra-ambil
     // Detail / pemutaran sebelumnya tidak diunduh ulang, jadi ketuk
     // Putar dan ganti jalur mulai dari segmen lokal, bukan jaringan.
@@ -138,6 +226,7 @@ object Sumber {
 
     @OptIn(UnstableApi::class)
     fun siapkanCache(ctx: Context) {
+        konteks = ctx.applicationContext
         if (cacheSegmen != null) return
         synchronized(this) {
             if (cacheSegmen == null) runCatching {
@@ -182,9 +271,30 @@ object Sumber {
         terbungkus = Base64.encodeToString(cipher.wrap(kunci), Base64.NO_WRAP)
     }
 
-    /** Hangatkan sesi enkripsi sejak Beranda, supaya ketuk episode tidak
-     *  menunggu csrf+kunci (penyebab calon pertama 10 detik di emulator). */
-    suspend fun hangatkan() = withContext(Dispatchers.IO) {
+    /** Hangatkan sesi enkripsi + sambungan semua host sumber sejak
+     *  Beranda, supaya ketuk episode tidak menunggu csrf+kunci dan
+     *  jabat tangan DNS/TLS tiap host (penyebab calon pertama lama).
+     *  Preconnect paralel di latar, tidak menahan Beranda; kolam
+     *  OkHttp bersama memakai ulang sambungannya saat balapan. */
+    suspend fun hangatkan(ctx: Context? = null) = withContext(Dispatchers.IO) {
+        if (ctx != null) konteks = ctx.applicationContext
+        val basis = listOf(Katalog.basisSumber, Katalog.basisCadangan,
+            Katalog.basisMegaplay, Katalog.basisVidtube, Katalog.basisAnikage,
+            Katalog.basisAnikageProxy, Katalog.basisKickass,
+            Katalog.basisShikai, Katalog.basisNekowatch,
+            Katalog.basisRajadonghua, Katalog.PAGES,
+            "https://graphql.anilist.co").distinct()
+        basis.forEach { b ->
+            lingkupBersama.launch {
+                runCatching {
+                    Katalog.http.newBuilder()
+                        .callTimeout(4, TimeUnit.SECONDS).build()
+                        .newCall(Request.Builder().url("$b/")
+                            .header("User-Agent", UA).head().build())
+                        .execute().use { }
+                }
+            }
+        }
         runCatching { siapkan() }
         Unit
     }
@@ -256,6 +366,9 @@ object Sumber {
                       judulTeks: String = "", donghua: Boolean = false,
                       tungguSemua: Boolean = false,
                       onPertama: ((List<Calon>) -> Unit)? = null): List<Calon> {
+        // Ketuk Putar nyata: antre pra-ambil spekulatif berhenti,
+        // bandwidth penuh untuk episode yang benar-benar diputar.
+        if (onPertama != null) antrePra?.cancel()
         if (paksaSegar || tungguSemua || kecualiHost.isNotEmpty())
             return cariCalon(id, episode, kecualiHost, paksaSegar, cadanganId,
                 cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
@@ -342,6 +455,26 @@ object Sumber {
             synchronized(cacheCalon) {
             cacheCalon[kunciCache]?.takeIf { System.currentTimeMillis() - it.first < 300_000 }
                 ?.let { return@withContext it.second }
+        }
+        // Calon persisten antar-restart: validasi segmen pertama
+        // calon teratas (batas 3 dtk) sebelum dipakai. Lolos =
+        // langsung putar tanpa balapan 9 sumber; gagal/basi =
+        // dibuang lalu balapan segar di bawah, tidak dikunci.
+        if (!paksaSegar && !tungguSemua && kecualiHost.isEmpty()) {
+            val tersimpan = bacaPersisten(kunciCache)
+            if (tersimpan.isNotEmpty()) {
+                val terbukti = validasi(tersimpan.first(), batasDetik = 3)
+                if (terbukti != null) {
+                    val siap = listOf(terbukti) +
+                        tersimpan.drop(1).filter { it.url != terbukti.url }
+                    synchronized(cacheCalon) {
+                        cacheCalon[kunciCache] =
+                            System.currentTimeMillis() to siap }
+                    kirimPertama(siap)
+                    return@withContext siap
+                }
+                hapusPersisten(kunciCache)
+            }
         }
         // Semua sumber dicari paralel: utama + cadangan. Yang lambat/mati
         // ditinggal sesudah batas, tidak menahan calon yang sudah siap.
@@ -605,6 +738,7 @@ object Sumber {
                 (penuh.map { keluarga(it.penyedia) }.distinct().size >= 2 || penuh.size >= 4))
                 synchronized(cacheCalon) {
                     cacheCalon[kunciCache] = System.currentTimeMillis() to penuh }
+            simpanPersisten(kunciCache, penuh)
             return@withContext penuh
         }
         // Validasi gugur semua (jaringan sangat lambat/host menolak
@@ -755,43 +889,77 @@ object Sumber {
         // menyisakan sumber utama lambat (gagal 0:00 pengguna
         // 2026-12-17). Donghua langsung pakai id katalog.
         if (donghua) return id
-        return synchronized(cacheAnilist) { idAnilistDalam(id, judulTeks) }
+        synchronized(cacheAnilist) { cacheAnilist[id]?.let { return it } }
+        // Simpanan antar-restart: lookup yang sudah terbukti tidak
+        // diulang tiap aplikasi dibuka.
+        runCatching {
+            konteks?.getSharedPreferences("anilist-id", Context.MODE_PRIVATE)
+                ?.getInt(id.toString(), 0)?.takeIf { it > 0 }
+        }.getOrNull()?.let {
+            synchronized(cacheAnilist) { cacheAnilist[id] = it }; return it
+        }
+        // Jaringan di LUAR kunci: dulu synchronized menahan semua
+        // sumber lain antre di belakang satu lookup (sampai 8 dtk).
+        val hasil = idAnilistDalam(id, judulTeks)
+        if (hasil > 0) {
+            synchronized(cacheAnilist) { cacheAnilist[id] = hasil }
+            runCatching {
+                konteks?.getSharedPreferences("anilist-id",
+                    Context.MODE_PRIVATE)?.edit()
+                    ?.putInt(id.toString(), hasil)?.apply()
+            }
+        }
+        return hasil
     }
 
     private fun idAnilistDalam(id: Int, judulTeks: String): Int {
-        cacheAnilist[id]?.let { return it }
-        fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
-        val hasil = runCatching {
-            val q = "query(\$i:Int){a:Media(idMal:\$i){id title{english romaji}}" +
-                " b:Media(id:\$i){id title{english romaji}}}"
-            val badan = JSONObject().put("query", q)
-                .put("variables", JSONObject().put("i", id)).toString()
-                .toRequestBody("application/json".toMediaType())
-            val teks = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
-                .newCall(Request.Builder().url("https://graphql.anilist.co")
-                    .header("User-Agent", UA).post(badan).build())
-                .execute().use { if (it.isSuccessful) it.body?.string() ?: "" else "" }
-            val data = JSONObject(teks).optJSONObject("data")
-            fun cocok(o: JSONObject?): Boolean {
-                val t = o?.optJSONObject("title") ?: return false
-                val target = norm(judulTeks)
-                return target.isNotEmpty() && listOf(t.optString("english"), t.optString("romaji"))
-                    .any { norm(it) == target }
-            }
-            val a = data?.optJSONObject("a"); val b = data?.optJSONObject("b")
-            when {
-                cocok(a) -> a!!.optInt("id")
-                cocok(b) -> b!!.optInt("id")
-                a != null && a.optInt("id") > 0 -> a.optInt("id")
-                // Tidak ketemu: 0 = pintu cepat dilewati. Menebak id
-                // katalog (MAL) sebagai id AniList mengambil judul
-                // lain/kosong dan membuang waktu di 4G.
-                else -> 0
-            }
-        }.getOrDefault(0)
-        // Kegagalan tidak di-cache: pencarian berikutnya mencoba lagi.
-        if (hasil > 0) cacheAnilist[id] = hasil
-        return hasil
+        fun norm(t: String) = t.lowercase().replace(Regex("[^a-z0-9]"), "")
+        fun cocok(o: JSONObject?): Boolean {
+            val t = o?.optJSONObject("title") ?: return false
+            val target = norm(judulTeks)
+            return target.isNotEmpty() && listOf(t.optString("english"),
+                t.optString("romaji")).any { norm(it) == target }
+        }
+        fun tanyaAniList(query: String, variabel: JSONObject): JSONObject? =
+            runCatching {
+                val badan = JSONObject().put("query", query)
+                    .put("variables", variabel).toString()
+                    .toRequestBody("application/json".toMediaType())
+                val teks = Katalog.http.newBuilder()
+                    .callTimeout(8, TimeUnit.SECONDS).build()
+                    .newCall(Request.Builder()
+                        .url("https://graphql.anilist.co")
+                        .header("User-Agent", UA).post(badan).build())
+                    .execute().use {
+                        if (it.isSuccessful) it.body?.string() ?: "" else "" }
+                JSONObject(teks).optJSONObject("data")
+            }.getOrNull()
+        val data = tanyaAniList(
+            "query(\$i:Int){a:Media(idMal:\$i){id title{english romaji}}" +
+                " b:Media(id:\$i){id title{english romaji}}}",
+            JSONObject().put("i", id))
+        val a = data?.optJSONObject("a"); val b = data?.optJSONObject("b")
+        if (cocok(a)) return a!!.optInt("id")
+        if (cocok(b)) return b!!.optInt("id")
+        // Id katalog sebagian judul bukan id MAL yang dikenal
+        // AniList (terukur 2026-12-17: Frieren 52991 -> idMal
+        // menjawab judul lain, Beerus 63367 sama): cadangan lama
+        // memakai id judul lain itu, pintu cepat mencari episode
+        // judul yang salah dan selalu kosong. Cari lewat judul
+        // persis; hanya hasil yang judulnya cocok persis dipakai,
+        // sisanya 0 (pintu dilewati, judul salah tidak pernah
+        // diambil).
+        if (judulTeks.isBlank()) return 0
+        val cari = tanyaAniList(
+            "query(\$s:String){Page(perPage:5){" +
+                "media(search:\$s,type:ANIME){id idMal title{english romaji}}}}",
+            JSONObject().put("s", judulTeks))
+        val media = cari?.optJSONObject("Page")?.optJSONArray("media")
+            ?: return 0
+        val calonId = (0 until media.length())
+            .map { media.getJSONObject(it) }.filter { cocok(it) }
+        return (calonId.firstOrNull { it.optInt("idMal") == id }
+            ?: calonId.firstOrNull())?.optInt("id") ?: 0
     }
 
 
@@ -1722,9 +1890,9 @@ object Sumber {
      * Validasi sampai segmen pertama benar mengalir, bukan master saja:
      * master bisa 200 tapi segmen 403/macet (penyebab gagal sesudah lama menunggu).
      */
-    private fun validasi(c: Calon): Calon? = runCatching {
+    private fun validasi(c: Calon, batasDetik: Long = 8): Calon? = runCatching {
         val t0 = System.currentTimeMillis()
-        val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+        val klien = Katalog.http.newBuilder().callTimeout(batasDetik, TimeUnit.SECONDS).build()
         fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
             if (r.isSuccessful) r.body?.string()?.let {
                 bukaPlaylist(it, c.kunciPlaylist) } else null }
@@ -1850,6 +2018,47 @@ object Sumber {
         }.getOrDefault(emptyList())
     }
 
+    /** Satu episode sasaran pra-ambil spekulatif Beranda. */
+    data class PraSiap(val id: Int, val episode: Int,
+                       val cadanganId: Int = 0, val cadanganRute: String = "",
+                       val bersihTambahan: List<String> = emptyList(),
+                       val tolakPenyedia: List<String> = emptyList(),
+                       val cadanganEpisode: List<Int> = emptyList(),
+                       val judulTeks: String = "", val donghua: Boolean = false)
+
+    @Volatile private var antrePra: Job? = null
+
+    /**
+     * Pra-ambil spekulatif sejak Beranda (maks 5 episode: Lanjutkan
+     * Menonton + hero karusel teratas), berurutan satu-satu di
+     * lingkup seumur proses supaya tidak berebut bandwidth dan
+     * tidak mati saat penonton pindah layar. Ketuk Putar/Detail
+     * membatalkan antre ini (lihat calon/praAmbil); yang sedang
+     * dicari tetap dipakai bersama lewat pencarian berjalan.
+     * Hasilnya masuk cache memori + persisten, jadi ketuk Putar
+     * sesudahnya mulai dari calon siap, bukan balapan dari nol.
+     */
+    fun praAmbilAntre(ctx: Context, daftar: List<PraSiap>) {
+        konteks = ctx.applicationContext
+        antrePra?.cancel()
+        val sasaran = daftar.distinctBy { it.id to it.episode }.take(5)
+        if (sasaran.isEmpty()) return
+        antrePra = lingkupBersama.launch {
+            for (t in sasaran) {
+                if (!isActive) break
+                runCatching {
+                    praAmbil(t.id, t.episode, t.cadanganId, t.cadanganRute,
+                        bersihTambahan = t.bersihTambahan,
+                        tolakPenyedia = t.tolakPenyedia,
+                        cadanganEpisode = t.cadanganEpisode,
+                        judulTeks = t.judulTeks, donghua = t.donghua,
+                        ctx = ctx, dariAntre = true)
+                }
+                delay(300)
+            }
+        }
+    }
+
     /** Pra-ambil saat Detail dibuka: calon tersimpan di cache calon +
      *  dua segmen pertama varian <=720p calon teratas disimpan ke cache
      *  segmen HP, jadi ketuk Putar langsung frame dari lokal, bukan
@@ -1860,8 +2069,11 @@ object Sumber {
                          tolakPenyedia: List<String> = emptyList(),
                          cadanganEpisode: List<Int> = emptyList(),
                          judulTeks: String = "", donghua: Boolean = false,
-                         ctx: Context? = null) {
-        if (ctx != null) siapkanCache(ctx)
+                         ctx: Context? = null, dariAntre: Boolean = false) {
+        // Pra-ambil nyata (Detail/episode berikut) mengalahkan
+        // antre spekulatif Beranda.
+        if (!dariAntre) antrePra?.cancel()
+        if (ctx != null) { konteks = ctx.applicationContext; siapkanCache(ctx) }
         // Sub Indonesia + calon dicari paralel selagi penonton di
         // Detail: sub tidak memblokir pintu cepat.
         val lingkupPra = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -1884,8 +2096,9 @@ object Sumber {
                     return@runCatching
                 }
                 val master = teks(teratas.url)
-                // Varian <=720p tertinggi, sama dengan kualitas awal
-                // pemutar; varian pertama playlist bisa 1080p berat.
+                // Varian <=480p tertinggi, sama dengan batas awal
+                // pemutar (frame pertama ringan, naik sesudah buffer
+                // sehat); varian pertama playlist bisa 1080p berat.
                 val baris = master.lines().map { it.trim() }
                 val varian = baris.indices
                     .filter { baris[it].startsWith("#EXT-X-STREAM-INF") }
@@ -1895,7 +2108,7 @@ object Sumber {
                         baris.getOrNull(i + 1)?.takeIf { it.isNotBlank() && !it.startsWith("#") }
                             ?.let { h to it }
                     }
-                    .sortedBy { if (it.first in 1..720) -it.first else it.first }
+                    .sortedBy { if (it.first in 1..480) -it.first else it.first }
                     .firstOrNull()?.second
                 val urlVarian = if (varian == null) teratas.url else gabung(teratas.url, varian)
                 val daftar = if (urlVarian == teratas.url) master else teks(urlVarian)

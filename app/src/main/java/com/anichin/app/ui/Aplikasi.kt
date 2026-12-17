@@ -118,7 +118,7 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
     fun tutupDetail() { detail = null; simpan.removeState("detail") }
     LaunchedEffect(ulang) {
         katalog = null
-        launch { Sumber.hangatkan() }
+        launch { Sumber.hangatkan(ctx) }
         katalog = Katalog.muat(ctx)
         if (bukaIdAwal > 0) katalog?.firstOrNull { it.id == bukaIdAwal }?.let {
             putar = it to episodeAwal
@@ -238,15 +238,25 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         .ifEmpty { daftar.filter { it.poster.isNotBlank() }.take(5) }
     val hero = unggulan.firstOrNull()
     var favoritSet by remember { mutableStateOf(Simpanan.favorit(ctx)) }
-    // Cari tautan lebih awal untuk tontonan yang paling mungkin diketuk.
+    // Siapkan tautan lebih awal untuk tontonan yang paling mungkin
+    // diketuk: 2 Lanjutkan Menonton teratas + hero karusel, maks 5
+    // episode berurutan di latar (antre dibatalkan saat Putar/Detail
+    // diketuk, tidak berebut bandwidth dengan putar aktif).
     LaunchedEffect(Unit) {
-        val terakhir = lanjut.firstOrNull()
-        val j = daftar.firstOrNull { it.id == terakhir?.id } ?: hero ?: return@LaunchedEffect
-        val ep = terakhir?.takeIf { it.id == j.id }?.episode ?: j.episodePertama
-        Sumber.praAmbil(j.id, ep, j.cadanganId, j.cadanganRute,
-            bersihTambahan = j.bersihTambahan, tolakPenyedia = j.tolakPenyedia,
-            cadanganEpisode = j.cadanganEpisode, judulTeks = j.judul,
-            donghua = "donghua" in j.baris, ctx = ctx)
+        val sasaran = mutableListOf<Sumber.PraSiap>()
+        fun tambah(j: Judul, ep: Int) {
+            if (sasaran.none { it.id == j.id }) sasaran += Sumber.PraSiap(
+                j.id, ep, j.cadanganId, j.cadanganRute,
+                bersihTambahan = j.bersihTambahan,
+                tolakPenyedia = j.tolakPenyedia,
+                cadanganEpisode = j.cadanganEpisode, judulTeks = j.judul,
+                donghua = "donghua" in j.baris)
+        }
+        lanjut.take(2).forEach { p ->
+            daftar.firstOrNull { it.id == p.id }?.let { tambah(it, p.episode) }
+        }
+        unggulan.forEach { tambah(it, it.episodePertama) }
+        Sumber.praAmbilAntre(ctx, sasaran)
     }
     val jam = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"

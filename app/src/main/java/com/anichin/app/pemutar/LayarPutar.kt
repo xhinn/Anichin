@@ -292,6 +292,12 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     // Pindah calon otomatis demi ember bawaan cukup sekali per episode
     // (cegah bolak-balik bila trek nyata tidak sesuai data probe).
     var sudahPindahKualitas by remember { mutableStateOf(false) }
+    // Frame pertama ringan: mulai maks 480p walau bawaan panel
+    // 720p, naik ke bawaan hanya sesudah buffer+estimasi sehat
+    // (aturan macet Beerus). Pilihan manual penonton langsung
+    // diterapkan dan tidak ditimpa aturan awal ini.
+    var kualitasManual by remember { mutableStateOf(false) }
+    var sudahTerapBawaan by remember { mutableStateOf(false) }
     val pemilih = remember {
         // ABR konservatif: naik kualitas butuh buffer sehat 12 dtk,
         // hanya memakai 70% estimasi kecepatan (sisa untuk naik-turun 4G).
@@ -397,11 +403,14 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setExceedVideoConstraintsIfNecessary(true)
+            // Awal selalu maks 480p (segmen pertama kecil, frame
+            // cepat di 4G); manual 1080/720 dibuka onKualitas,
+            // bawaan 720p dibuka loop progres sesudah buffer sehat.
             .setMaxVideoSize(
-                if (kualitasPilih > 0) 1920 else 854,
-                if (kualitasPilih > 0) 1080 else 480)
+                if (kualitasManual && kualitasPilih > 0) 1920 else 854,
+                if (kualitasManual && kualitasPilih > 0) 1080 else 480)
             .build()
-        batasKini = if (kualitasPilih > 0) 1080 else 480
+        batasKini = if (kualitasManual && kualitasPilih > 0) 1080 else 480
         // Timer macet wajib mulai dari nol untuk calon ini: timer
         // lama membuat calon berikutnya hanya dapat sisa waktu
         // dan semua calon habis bergiliran (audit 2026-12-17).
@@ -553,7 +562,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         durasi = judul.durasiDetik * 1000L
         hostMati = emptySet(); sudahCariUlang = 0; bingkai = false
         kualitasPilih = Kualitas.BAWAAN; kualitasAda = emptyList(); kualitasJalan = 0
-        sudahPindahKualitas = false
+        sudahPindahKualitas = false; kualitasManual = false
+        sudahTerapBawaan = false
         // Sub dan calon dicari paralel: sub ditunggu dulu membuat
         // layar stuck Memuat walau calon sudah siap (Black Clover
         // ep1 2026-12-17). Pilihan awal Indonesia; overlay menyusul.
@@ -765,7 +775,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 kualitasAda = (Kualitas.lebur(calon) + Kualitas.tersedia(player))
                     .distinct().sortedDescending()
                 kualitasJalan = Kualitas.terpilih(player)
-                if (kualitasPilih > 0) {
+                if (kualitasManual && kualitasPilih > 0) {
                     // Jalur kini tidak punya ember pilihan (bawaan 720p):
                     // pindah sekali ke calon yang punya, kalau tidak ada
                     // pakai ember terdekat di jalur ini.
@@ -841,6 +851,18 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     pemilih.parameters = pemilih.buildUponParameters()
                         .setMaxVideoSize(lebar, tinggi).build()
                 }
+            }
+            // Naik ke bawaan 720p hanya buffer+estimasi sehat
+            // (batasOtomatis >= 720: buffer >=12 dtk dan estimasi
+            // >=3 Mbps); di 4G lemah tetap 480p, tidak macet.
+            if (bingkai && !kualitasManual && !sudahTerapBawaan &&
+                kualitasPilih > 0 &&
+                batasOtomatis(player.bufferedPosition - posisi,
+                    Sumber.meterBandwidth(ctx).bitrateEstimate,
+                    player.playbackState == Player.STATE_BUFFERING) >=
+                    kualitasPilih) {
+                sudahTerapBawaan = true
+                Kualitas.pilih(player, pemilih, kualitasPilih)
             }
             kualitasJalan = Kualitas.terpilih(player)
             val dariTrek = Kualitas.tersedia(player)
@@ -1164,7 +1186,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         kualitasAda = kualitasAda, kualitasJalan = kualitasJalan,
         kualitasPilih = kualitasPilih,
         onKualitas = { h ->
-            kualitasPilih = h; panel = false
+            kualitasPilih = h; kualitasManual = true; panel = false
             if (h == 0) {
                 Kualitas.pilih(player, pemilih, 0)
                 // pilih() membuka batas 1080p: pasang lagi batas awal,
