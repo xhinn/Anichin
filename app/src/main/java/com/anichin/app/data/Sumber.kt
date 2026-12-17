@@ -1110,9 +1110,39 @@ object Sumber {
         val isiEn = runCatching { tugasEn.get() }.getOrNull() ?: return null
         val cueId = cueMs(isiId); val cueEn = cueMs(isiEn)
         if (cueId.size < 20 || cueEn.size < 20) return null
-        // Jumlah cue jauh beda = trek lain (tanda/karaoke), bukan dialog sama.
+        // Jumlah cue Inggris jauh lebih banyak = trek lain
+        // (tanda/karaoke), bukan dialog sama.
         val rasio = cueEn.size.toDouble() / cueId.size
-        if (rasio < 0.85 || rasio > 1.18) return null
+        if (rasio > 1.18) return null
+        if (rasio < 0.85) {
+            // Sub katalog bisa memuat cue bunyi tambahan
+            // ([ponsel bergetar] dsb.) yang tidak ada di trek
+            // Inggris dialog: Solo Leveling S2 ep1 ID 537 cue
+            // lawan EN 331, rasio 0,62, timeline sama persis
+            // tetapi calon Altare/pintu cepat ditolak selaras
+            // dan tidak dikirim dini (macet 0:00 di HP pengguna
+            // 2026-12-18). Buktikan dengan pencocokan urutan:
+            // cue Inggris harus jadi himpunan bagian cue ID
+            // dalam urutan yang sama, selisih <=800 ms.
+            // Terukur Solo S2 ep1: cocok 296/331 (89%),
+            // median 45 ms; digeser 4 dtk hanya 69% = gugur.
+            var i = 0
+            val selisih = mutableListOf<Long>()
+            for (e in cueEn) {
+                while (i < cueId.size && cueId[i] < e - 800) i++
+                if (i < cueId.size &&
+                    kotlin.math.abs(cueId[i] - e) <= 800) {
+                    selisih += e - cueId[i]; i++
+                }
+            }
+            if (selisih.size < 20 ||
+                selisih.size.toDouble() / cueEn.size < 0.80)
+                return null
+            val urut = selisih.sorted()
+            val median = urut[urut.size / 2]
+            return if (kotlin.math.abs(median) <= 600) median
+                else null
+        }
         // Cue branding di awal VTT calon (nama situs 0-5 dtk)
         // menggeser pasangan indeks satu cue: coba geser indeks
         // -2..2, ambil pasangan tersebar paling rapat. Tanpa ini
@@ -2349,5 +2379,6 @@ object Sumber {
     }
 
 }
+
 
 
