@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.anichin.app.pemutar.Subtitel
+import com.anichin.app.pemutar.batasOtomatis
 import com.anichin.app.pemutar.jedaUlangMs
 import com.anichin.app.pemutar.kebijakanGalatPutar
 import okhttp3.Request
@@ -67,6 +68,20 @@ class UjiPutarTest {
             C.DATA_TYPE_MEDIA) == 3)
         Log.i("UjiPutar", "kebijakanUlang manifest=1 media=3 " +
             "403/404/410 langsung ganti calon")
+    }
+
+    @Test
+    fun batasOtomatisTidakMengurasBuffer4GLambat() {
+        // Beerus ep1 macet 0:29 (2026-12-17): batas tidak boleh
+        // naik ke 1080p hanya karena posisi melewati 10 detik.
+        assertTrue(batasOtomatis(5_000, 1_200_000, false) == 480)
+        assertTrue(batasOtomatis(25_000, 1_200_000, false) == 480)
+        assertTrue(batasOtomatis(25_000, 8_000_000, false) == 1080)
+        assertTrue(batasOtomatis(15_000, 4_000_000, false) == 720)
+        assertTrue(batasOtomatis(15_000, 8_000_000, false) == 720)
+        assertTrue(batasOtomatis(1_000, 8_000_000, true) == 360)
+        assertTrue(batasOtomatis(10_000, 8_000_000, true) == 480)
+        Log.i("UjiPutar", "batasOtomatis 480/720/1080/360 sesuai buffer+estimasi")
     }
 
     @Test
@@ -201,7 +216,7 @@ class UjiPutarTest {
         // Jalur kickass sendiri: tolak semua penyedia lain, frame
         // Frieren+Black Clover ep1 wajib tampil dari CDN kelima.
         val tolakSemua = listOf("icarus", "anikoto", "megaplay",
-            "vidtube", "anikage", "cadangan", "animekompi")
+            "vidtube", "anikage", "cadangan")
         var aktivitas: MainActivity? = null
         ActivityScenario.launch(MainActivity::class.java).use { sk ->
             sk.onActivity { aktivitas = it }
@@ -241,7 +256,7 @@ class UjiPutarTest {
             bersihTambahan = steins.bersihTambahan,
             tolakPenyedia = steins.tolakPenyedia,
             cadanganEpisode = steins.cadanganEpisode,
-            judulTeks = steins.judul, kompiSlug = steins.kompiSlug) }
+            judulTeks = steins.judul) }
         val lengkap = runBlocking { Sumber.lengkapiKualitas(calon) }
         val lebur = Kualitas.lebur(lengkap)
         Log.i("UjiPutar", "steins penyedia=${lengkap.map { it.penyedia }} " +

@@ -31,10 +31,6 @@ data class Judul(
     // Episode yang boleh memakai sumber cadangan; kosong = semua episode
     // (perilaku lama). Di luar daftar, cadangan tidak dicoba sama sekali.
     val cadanganEpisode: List<Int> = emptyList(),
-    // Slug judul di sumber sub Indonesia menempel (Animekompi);
-    // kosong = sumber itu tidak dicoba. Hanya diisi katalog sesudah
-    // gerbang frame detik dialog per judul (donghua-nya sub ganda).
-    val kompiSlug: String = "",
 ) {
     val jumlahEpisode: Int get() = if (episode > 0) episode else 1
     // Hanya episode bersub Indonesia yang tampil.

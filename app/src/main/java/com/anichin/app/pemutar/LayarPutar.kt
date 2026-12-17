@@ -113,6 +113,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import com.anichin.app.data.Calon
@@ -137,6 +138,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
+
+/**
+ * Batas tinggi otomatis (Otomatis saja; pilihan manual penonton
+ * tidak disentuh): naik bertahap hanya bila buffer di depan dan
+ * estimasi kecepatan sama-sama sehat. Dulu batas 480p diangkat
+ * bebas ke 1080p begitu posisi melewati 10 detik tanpa melihat
+ * jaringan: di 4G lambat segmen 1080p menguras buffer dan video
+ * macet di tengah (Dragon Ball Super: Beerus ep1 macet 0:29
+ * "Sambungan lambat", laporan pengguna 2026-12-17). Tersendat
+ * dengan buffer tipis: turun ke 360p dulu, jalur yang sama
+ * berkesempatan pulih sebelum ganti calon.
+ */
+internal fun batasOtomatis(bufferDepanMs: Long, estimasiBps: Long,
+                           tersendat: Boolean): Int = when {
+    tersendat && bufferDepanMs < 3_000 -> 360
+    bufferDepanMs >= 20_000 && estimasiBps >= 6_000_000 -> 1080
+    bufferDepanMs >= 12_000 && estimasiBps >= 3_000_000 -> 720
+    else -> 480
+}
 
 /**
  * Jeda ulang muat pemutar (pola aplikasi streaming matang):
@@ -252,7 +272,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     }
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
-    var batasDiangkat by remember { mutableStateOf(false) }
+    var batasKini by remember { mutableIntStateOf(480) }
     var macetSejak by remember { mutableLongStateOf(0L) }
     var tanpaBingkai by remember { mutableLongStateOf(0L) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -265,7 +285,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var kualitasJalan by remember { mutableIntStateOf(0) }
     var kualitasPilih by remember { mutableIntStateOf(0) }
     val pemilih = remember {
-        DefaultTrackSelector(ctx).apply {
+        // ABR konservatif: naik kualitas butuh buffer sehat 12 dtk,
+        // hanya memakai 70% estimasi kecepatan (sisa untuk naik-turun 4G).
+        DefaultTrackSelector(ctx,
+            AdaptiveTrackSelection.Factory(12_000, 25_000, 25_000, 0.7f)).apply {
             parameters = buildUponParameters()
                 .setPreferredTextLanguage("id")
                 .setMaxVideoSize(854, 480)
@@ -366,7 +389,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 if (kualitasPilih > 0) 1920 else 854,
                 if (kualitasPilih > 0) 1080 else 480)
             .build()
-        batasDiangkat = false
+        batasKini = if (kualitasPilih > 0) 1080 else 480
         // Timer macet wajib mulai dari nol untuk calon ini: timer
         // lama membuat calon berikutnya hanya dapat sisa waktu
         // dan semua calon habis bergiliran (audit 2026-12-17).
@@ -393,7 +416,17 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // Gagal jalur saat kualitas manual dipilih: lompat ke calon
         // berikutnya yang punya ember itu, jangan turun kualitas
         // diam-diam. Tidak ada = urutan biasa.
-        val tujuan = if (kualitasPilih > 0 && berikutnya < calon.size &&
+        // Ganti jalur dahulukan penyedia BERBEDA: antrean kepala bisa
+        // berisi pintu cepat + penyedia utama satu keluarga gudang,
+        // mengganti ke tetangga sekeluarga mengulang macet yang sama
+        // (susunan sumber, perintah pengguna 2026-12-17).
+        val penyediaGagal = calon.getOrNull(indeks)?.penyedia
+        val bedaPenyedia = if (blacklist && berikutnya < calon.size)
+            (berikutnya until calon.size).firstOrNull {
+                !calon[it].dub && calon[it].penyedia != penyediaGagal &&
+                (kualitasPilih == 0 || Kualitas.punya(calon[it], kualitasPilih)) }
+            else null
+        val tujuan = bedaPenyedia ?: if (kualitasPilih > 0 && berikutnya < calon.size &&
             !Kualitas.punya(calon[berikutnya], kualitasPilih))
             (berikutnya until calon.size).firstOrNull {
                 !calon[it].dub && Kualitas.punya(calon[it], kualitasPilih) }
@@ -427,7 +460,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug,
                     onPertama = { daftar ->
                         if (daftar.isNotEmpty() && mulaiLangsung.compareAndSet(false, true))
                             scope.launch {
@@ -462,7 +494,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug,
                     onPertama = { daftar ->
                         if (daftar.isNotEmpty() && mulaiLangsung.compareAndSet(false, true))
                             scope.launch {
@@ -482,8 +513,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
-                    judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug)
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
             } else baru
             if (mulaiLangsung.get()) {
                 if (akhir.isNotEmpty())
@@ -543,7 +573,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
                     judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                    kompiSlug = judul.kompiSlug,
                     onPertama = { daftar ->
                         if (daftar.isNotEmpty() && mulaiLangsung.compareAndSet(false, true))
                             scope.launch {
@@ -569,6 +598,24 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         }
     }
 
+    // Kerja latar (probe kualitas, cari sumber lengkap, pra-ambil
+    // episode berikut) berebut bandwidth dengan segmen video bila
+    // jalan sejak frame pertama: di 4G lambat buffer tidak pernah
+    // terbentuk dan video macet di tengah (Beerus ep1 0:29,
+    // 2026-12-17). Semua kerja latar menunggu buffer di depan
+    // sehat dulu; batas tunggu supaya panel/episode berikut tetap
+    // akhirnya dilengkapi di jaringan yang tidak pernah sehat.
+    suspend fun tungguBufferSehat(minDepanMs: Long = 20_000,
+                                  maksTungguMs: Long = 90_000) {
+        val mulai = System.currentTimeMillis()
+        while (System.currentTimeMillis() - mulai < maksTungguMs) {
+            if (bingkai &&
+                player.bufferedPosition - player.currentPosition >= minDepanMs)
+                return
+            delay(1_000)
+        }
+    }
+
     // Ember calon antrean ganti-jalur dilengkapi di latar (probe
     // master saja) supaya panel lebur lengkap 4 kualitas nyata;
     // frame pertama tidak ditahan. Probe gagal diulang sekali
@@ -581,6 +628,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         val perlu = calon.filter { it.kualitas.isEmpty() && !it.subMenempel &&
             (percobaanProbe[it.url] ?: 0) < 2 }
         if (perlu.isNotEmpty()) {
+            tungguBufferSehat()
             if (perlu.any { (percobaanProbe[it.url] ?: 0) >= 1 }) delay(3000)
             percobaanProbe = percobaanProbe +
                 perlu.associate { it.url to ((percobaanProbe[it.url] ?: 0) + 1) }
@@ -602,7 +650,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     LaunchedEffect(calon.isNotEmpty(), judul.id, episode) {
         if (calon.isEmpty() || sudahLengkapiSumber) return@LaunchedEffect
         sudahLengkapiSumber = true
-        delay(800)
+        tungguBufferSehat(25_000)
         val lengkap = runCatching { Sumber.calon(judul.id, episode,
             paksaSegar = true, tungguSemua = true,
             cadanganId = judul.cadanganId,
@@ -610,8 +658,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             bersihTambahan = judul.bersihTambahan,
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
-            judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-            kompiSlug = judul.kompiSlug) }.getOrDefault(emptyList())
+            judulTeks = judul.judul, donghua = "donghua" in judul.baris)
+        }.getOrDefault(emptyList())
         if (lengkap.isNotEmpty()) {
             val perUrl = lengkap.associateBy { it.url }
             val gabung = calon.map { lama ->
@@ -724,12 +772,13 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     LaunchedEffect(bingkai, episode) {
         val berikut = judul.episodeSesudah(episode)
         if (bingkai && berikut != null) {
+            tungguBufferSehat(25_000)
             Sumber.praAmbil(judul.id, berikut, judul.cadanganId, judul.cadanganRute,
                 bersihTambahan = judul.bersihTambahan,
                 tolakPenyedia = judul.tolakPenyedia,
                 cadanganEpisode = judul.cadanganEpisode,
                 judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-                kompiSlug = judul.kompiSlug, ctx = ctx)
+                ctx = ctx)
         }
     }
 
@@ -739,10 +788,25 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
-            if (posisi > 10_000 && !batasDiangkat && kualitasPilih == 0) {
-                batasDiangkat = true
-                pemilih.parameters = pemilih.buildUponParameters()
-                    .setMaxVideoSize(1920, 1080).build()
+            // Batas otomatis bertahap mengikuti buffer+estimasi
+            // (lihat batasOtomatis): tidak ada lagi angkat bebas ke
+            // 1080p di detik 10 yang menguras buffer 4G lambat.
+            if (bingkai && kualitasPilih == 0) {
+                val target = batasOtomatis(
+                    player.bufferedPosition - posisi,
+                    Sumber.meterBandwidth(ctx).bitrateEstimate,
+                    player.playbackState == Player.STATE_BUFFERING)
+                if (target != batasKini) {
+                    batasKini = target
+                    val (lebar, tinggi) = when (target) {
+                        1080 -> 1920 to 1080
+                        720 -> 1280 to 720
+                        360 -> 640 to 360
+                        else -> 854 to 480
+                    }
+                    pemilih.parameters = pemilih.buildUponParameters()
+                        .setMaxVideoSize(lebar, tinggi).build()
+                }
             }
             kualitasJalan = Kualitas.terpilih(player)
             val dariTrek = Kualitas.tersedia(player)
@@ -768,8 +832,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 player.playbackState == Player.STATE_BUFFERING &&
                 posisi == posisiTerakhir) {
                 bufferingSejak += 500
-                if (bufferingSejak >= 8000) {
-                    bufferingSejak = 0; gantiCalon(indeks + 1)
+                // Turun kualitas dulu sebelum ganti jalur: cap 480p
+                // pada 3 dtk buffering (Otomatis saja), supaya segmen
+                // kecil sempat tiba di 4G lemah.
+                if (bufferingSejak == 3000L && kualitasPilih == 0) {
+                    batasKini = 480
+                    pemilih.parameters = pemilih.buildUponParameters()
+                        .setMaxVideoSize(854, 480).build()
+                }
+                if (bufferingSejak >= 6000) {
+                    bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false)
                 }
             } else bufferingSejak = 0
             // Tenggat total 30 detik tanpa frame pertama: tampilkan

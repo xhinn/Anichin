@@ -76,7 +76,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
             tolakPenyedia = judul.tolakPenyedia,
             cadanganEpisode = judul.cadanganEpisode,
             judulTeks = judul.judul, donghua = "donghua" in judul.baris,
-            kompiSlug = judul.kompiSlug, ctx = ctx)
+            ctx = ctx)
     }
     var favorit by remember { mutableStateOf(judul.id in Simpanan.favorit(ctx)) }
     val progres = remember { Simpanan.progresJudul(ctx, judul.id) }
