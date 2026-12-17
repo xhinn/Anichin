@@ -119,6 +119,8 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
     LaunchedEffect(ulang) {
         katalog = null
         launch { Sumber.hangatkan(ctx) }
+        // Cache disk tampil seketika; versi segar menyusul di latar.
+        Katalog.dariCache(ctx)?.let { katalog = it }
         katalog = Katalog.muat(ctx)
         if (bukaIdAwal > 0) katalog?.firstOrNull { it.id == bukaIdAwal }?.let {
             putar = it to episodeAwal

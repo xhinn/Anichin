@@ -8,6 +8,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CompletableDeferred
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
@@ -93,10 +95,37 @@ object Sumber {
             ?: (mulai until calon.size).firstOrNull { cocok(it, false) }
     }
 
-    private fun urutanPintu(penyedia: String): Int = when (penyedia) {
-        "vidtube" -> 0
-        "megaplay" -> 1
-        else -> 2
+    // Ukuran lokal (latensi penyedia, kecepatan unduh terakhir)
+    // dibaca/ditulis lewat konteks aplikasi yang sudah disimpan
+    // untuk calon persisten di bawah.
+    private fun latensiPenyedia(penyedia: String): Long =
+        konteks?.let { Simpanan.latensi(it, penyedia) } ?: 0L
+
+    /** Kunci urut calon antar-penyedia: latensi terukur (ember 100 ms)
+     *  bila ada; belum terukur memakai tebakan lama (vidtube, megaplay,
+     *  lalu sisanya). Hanya pemecah seri sesudah gerbang bersih/selaras. */
+    private fun urutanPintu(penyedia: String): Int {
+        val ms = latensiPenyedia(penyedia)
+        if (ms > 0) return (ms / 100).toInt().coerceAtMost(500)
+        return when (penyedia) {
+            "vidtube" -> 2
+            "megaplay" -> 3
+            else -> 50
+        }
+    }
+
+    /** Pintu cepat: ukuran nyata menang (<= 1 dtk); belum terukur
+     *  memakai daftar tetap. Keluarga gudang tetap vidtube+megaplay. */
+    private fun pintuCepat(penyedia: String): Boolean {
+        val ms = latensiPenyedia(penyedia)
+        return if (ms > 0) ms <= 1000 else penyedia in PINTU_CEPAT
+    }
+
+    private fun catatLatensiHasil(hasil: List<Calon>, ms: Long) {
+        val ctx = konteks ?: return
+        hasil.filter { it.bersih && !it.dub && it.penyedia.isNotBlank() }
+            .map { it.penyedia }.distinct()
+            .forEach { Simpanan.catatLatensi(ctx, it, ms) }
     }
 
     private const val UA =
@@ -211,17 +240,54 @@ object Sumber {
         meter?.let { return it }
         synchronized(this) {
             meter?.let { return it }
-            val baru = DefaultBandwidthMeter.Builder(ctx.applicationContext)
+            // Urutan penting: setInitialBitrateEstimate(Long) menimpa
+            // SEMUA jenis jaringan, jadi harus dipanggil lebih dulu;
+            // dulu dipanggil terakhir sehingga tebakan per jenis
+            // jaringan terhapus jadi 1 Mbps di semua jaringan.
+            val b = DefaultBandwidthMeter.Builder(ctx.applicationContext)
+                .setInitialBitrateEstimate(1_000_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_2G, 300_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_3G, 700_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_4G, 1_200_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_WIFI, 4_000_000)
                 .setInitialBitrateEstimate(C.NETWORK_TYPE_ETHERNET, 8_000_000)
-                .setInitialBitrateEstimate(1_000_000)
-                .build()
+            // Kecepatan terukur sesi sebelumnya (70% demi konservatif)
+            // menggantikan tebakan umum untuk jenis jaringan yang sama.
+            val wifi = Simpanan.bandwidthTerakhir(ctx.applicationContext, "wifi")
+            if (wifi > 0) {
+                val v = (wifi * 7 / 10).coerceIn(1_000_000L, 12_000_000L)
+                b.setInitialBitrateEstimate(C.NETWORK_TYPE_WIFI, v)
+                b.setInitialBitrateEstimate(C.NETWORK_TYPE_ETHERNET, v)
+            }
+            val selular = Simpanan.bandwidthTerakhir(ctx.applicationContext, "selular")
+            if (selular > 0) {
+                val v = (selular * 7 / 10).coerceIn(400_000L, 6_000_000L)
+                b.setInitialBitrateEstimate(C.NETWORK_TYPE_3G, v)
+                b.setInitialBitrateEstimate(C.NETWORK_TYPE_4G, v)
+                b.setInitialBitrateEstimate(C.NETWORK_TYPE_5G_NSA, v)
+                b.setInitialBitrateEstimate(C.NETWORK_TYPE_5G_SA, v)
+            }
+            val baru = b.build()
             meter = baru
             return baru
         }
+    }
+
+    private fun jenisJaringan(ctx: Context): String = runCatching {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        if (caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) "wifi"
+        else "selular"
+    }.getOrDefault("selular")
+
+    /** Simpan estimasi kecepatan terukur untuk tebakan awal sesi berikut.
+     *  Hanya dipanggil sesudah video sempat diputar (sampel nyata ada). */
+    @OptIn(UnstableApi::class)
+    fun simpanBandwidth(ctx: Context) {
+        val m = meter ?: return
+        val app = ctx.applicationContext
+        Simpanan.simpanBandwidth(app, jenisJaringan(app), m.bitrateEstimate)
     }
 
     @OptIn(UnstableApi::class)
@@ -572,10 +638,16 @@ object Sumber {
                 } ?: emptyList()
             }
             val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai, strmcx, rajadonghua)
+            val mulaiTugas = System.currentTimeMillis()
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
-                    kanalSumber.trySend(runCatching { tugas.await() }
-                        .getOrDefault(emptyList()))
+                    val hasilTugas = runCatching { tugas.await() }
+                        .getOrDefault(emptyList())
+                    // Ukur kecepatan tiap penyedia di HP ini: dipakai
+                    // urutan calon dan penentuan pintu cepat.
+                    catatLatensiHasil(hasilTugas,
+                        System.currentTimeMillis() - mulaiTugas)
+                    kanalSumber.trySend(hasilTugas)
                 }
             }
             val terkumpulSumber = mutableListOf<Calon>()
@@ -605,7 +677,7 @@ object Sumber {
                 // jaringan HP + antrean sisa + cari ulang menjaga
                 // ganti jalur bila calon pertama mati.
                 val pintuSiap = terkumpulSumber.any {
-                    it.penyedia in PINTU_CEPAT && it.bersih && it.selaras && !it.dub }
+                    pintuCepat(it.penyedia) && it.bersih && it.selaras && !it.dub }
                 val batas = when {
                     // Lengkapi kualitas di latar: semua sumber ditunggu
                     // (Steins;Gate ep1 panel hanya 1080/360 karena
@@ -2089,6 +2161,10 @@ object Sumber {
                     klien.newCall(permintaan(teratas, url))
                         .execute().use { bukaPlaylist(
                         it.body?.string() ?: "", teratas.kunciPlaylist) }
+                        // Playlist (sudah dibuka XOR-nya) disimpan singkat
+                        // di memori: pemutar memakainya sekali, tanpa
+                        // unduh ulang. Segmen tidak pernah disimpan.
+                        .also { CachePlaylist.simpan(url, it) }
                 if (teratas.subMenempel) {
                     // Berkas MP4: hangatkan Range awal saja, bukan playlist.
                     klien.newCall(permintaan(teratas, teratas.url, range = true))

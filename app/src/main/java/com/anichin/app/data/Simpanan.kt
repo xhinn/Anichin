@@ -72,6 +72,46 @@ object Simpanan {
         return p.getFloat("host:$host", 0f)
     }
 
+    // Kecepatan unduh terakhir (bit/dtk) per jenis jaringan ("wifi" /
+    // "selular"): jadi tebakan awal ABR di sesi berikut, jadi segmen
+    // pertama tidak salah ukuran. Catatan lebih dari 12 jam dianggap basi
+    // (pindah tempat/sinyal).
+    fun simpanBandwidth(ctx: Context, jenis: String, bps: Long) {
+        if (bps <= 0) return
+        prefs(ctx).edit().putLong("bw:$jenis", bps)
+            .putLong("bww:$jenis", System.currentTimeMillis()).apply()
+    }
+
+    fun bandwidthTerakhir(ctx: Context, jenis: String): Long {
+        val p = prefs(ctx)
+        val umur = System.currentTimeMillis() - p.getLong("bww:$jenis", 0L)
+        if (umur > 12L * 3600 * 1000) return 0L
+        return p.getLong("bw:$jenis", 0L)
+    }
+
+    // Latensi penyedia sumber (ms sampai calon bersih tiba), rata-rata
+    // bergerak. Dipakai mengurutkan calon dan menentukan "pintu cepat"
+    // dari ukuran nyata di HP ini, bukan tebakan tetap. Baru dipercaya
+    // sesudah 2 sampel; catatan lebih dari 14 hari dianggap basi.
+    fun catatLatensi(ctx: Context, penyedia: String, ms: Long) {
+        if (penyedia.isBlank() || ms <= 0) return
+        val p = prefs(ctx)
+        val lama = p.getLong("lat:$penyedia", 0L)
+        val n = p.getInt("latn:$penyedia", 0)
+        val baru = if (lama <= 0L) ms else (lama * 6 + ms * 4) / 10
+        p.edit().putLong("lat:$penyedia", baru).putInt("latn:$penyedia", n + 1)
+            .putLong("latw:$penyedia", System.currentTimeMillis()).apply()
+    }
+
+    /** 0 = belum ada ukuran yang cukup. */
+    fun latensi(ctx: Context, penyedia: String): Long {
+        val p = prefs(ctx)
+        if (p.getInt("latn:$penyedia", 0) < 2) return 0L
+        val umur = System.currentTimeMillis() - p.getLong("latw:$penyedia", 0L)
+        if (umur > 14L * 24 * 3600 * 1000) return 0L
+        return p.getLong("lat:$penyedia", 0L)
+    }
+
     // Host terbukti gagal berulang (skor <= -3) turun ke belakang
     // antrean calon, urutan lain tidak diubah: calon bersih/selaras
     // tercepat tetap pertama, dub tetap sesudah sub. Skor hanya

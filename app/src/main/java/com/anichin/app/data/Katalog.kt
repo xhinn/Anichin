@@ -2,6 +2,8 @@ package com.anichin.app.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -60,29 +62,51 @@ object Katalog {
         })
         .build()
 
+    /** Katalog dari cache disk (tanpa jaringan); null bila belum ada/rusak. */
+    suspend fun dariCache(ctx: Context): List<Judul>? = withContext(Dispatchers.IO) {
+        runCatching {
+            uraiKatalog(File(ctx.filesDir, "katalog.json").readText())
+                .takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
     suspend fun muat(ctx: Context): List<Judul> = withContext(Dispatchers.IO) {
         val berkas = File(ctx.filesDir, "katalog.json")
-        // Aturan jarak jauh: alamat sumber bisa diganti tanpa APK baru.
-        runCatching {
-            val r = http.newCall(Request.Builder().url("$PAGES/aturan.json").build()).execute()
-            if (r.isSuccessful) {
-                val o = JSONObject(r.body?.string() ?: "")
-                o.optString("sumber").takeIf { it.startsWith("https://") }?.let { basisSumber = it }
-                o.optString("cadangan").takeIf { it.startsWith("https://") }?.let { basisCadangan = it }
-                o.optString("megaplay").takeIf { it.startsWith("https://") }?.let { basisMegaplay = it }
-                o.optString("vidtube").takeIf { it.startsWith("https://") }?.let { basisVidtube = it }
-                o.optString("anikage").takeIf { it.startsWith("https://") }?.let { basisAnikage = it }
-                o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
-                o.optString("kickass").takeIf { it.startsWith("https://") }?.let { basisKickass = it.trimEnd('/') }
-                o.optString("shikai").takeIf { it.startsWith("https://") }?.let { basisShikai = it.trimEnd('/') }
-                o.optString("nekowatch").takeIf { it.startsWith("https://") }?.let { basisNekowatch = it.trimEnd('/') }
-                o.optString("rajadonghua").takeIf { it.startsWith("https://") }?.let { basisRajadonghua = it.trimEnd('/') }
+        // Batas total 15 dtk per permintaan: tanpa ini respons yang menetes
+        // pelan menahan skeleton Beranda sangat lama.
+        val cepat = http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
+        // Aturan jarak jauh dan katalog diambil PARALEL, bukan berurutan.
+        // Semua kunci alamat 9 sumber dipertahankan.
+        val (segar, _) = coroutineScope {
+            val aturan = async {
+                runCatching {
+                    val r = cepat.newCall(Request.Builder().url("$PAGES/aturan.json").build()).execute()
+                    r.use {
+                        if (it.isSuccessful) {
+                            val o = JSONObject(it.body?.string() ?: "")
+                            o.optString("sumber").takeIf { v -> v.startsWith("https://") }?.let { v -> basisSumber = v }
+                            o.optString("cadangan").takeIf { v -> v.startsWith("https://") }?.let { v -> basisCadangan = v }
+                            o.optString("megaplay").takeIf { v -> v.startsWith("https://") }?.let { v -> basisMegaplay = v }
+                            o.optString("vidtube").takeIf { v -> v.startsWith("https://") }?.let { v -> basisVidtube = v }
+                            o.optString("anikage").takeIf { v -> v.startsWith("https://") }?.let { v -> basisAnikage = v }
+                            o.optString("anikageProxy").takeIf { v -> v.startsWith("https://") }?.let { v -> basisAnikageProxy = v }
+                            o.optString("kickass").takeIf { v -> v.startsWith("https://") }?.let { v -> basisKickass = v.trimEnd('/') }
+                            o.optString("shikai").takeIf { v -> v.startsWith("https://") }?.let { v -> basisShikai = v.trimEnd('/') }
+                            o.optString("nekowatch").takeIf { v -> v.startsWith("https://") }?.let { v -> basisNekowatch = v.trimEnd('/') }
+                            o.optString("rajadonghua").takeIf { v -> v.startsWith("https://") }?.let { v -> basisRajadonghua = v.trimEnd('/') }
+                        }
+                    }
+                }
             }
+            val katalogTeks = async {
+                runCatching {
+                    cepat.newCall(Request.Builder().url("$PAGES/katalog.json").build()).execute().use { r ->
+                        if (r.isSuccessful) r.body?.string() else null
+                    }
+                }.getOrNull()
+            }
+            katalogTeks.await() to aturan.await()
         }
-        val segar = runCatching {
-            val r = http.newCall(Request.Builder().url("$PAGES/katalog.json").build()).execute()
-            if (r.isSuccessful) r.body?.string() else null
-        }.getOrNull()
         // Cache hanya ditimpa bila respons benar-benar katalog; respons rusak
         // (HTML portal WiFi, JSON terpotong) jatuh ke cache lama.
         fun urai(teks: String?): List<Judul>? = runCatching {

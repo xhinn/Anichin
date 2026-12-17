@@ -279,6 +279,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var batasKini by remember { mutableIntStateOf(480) }
     var macetSejak by remember { mutableLongStateOf(0L) }
     var tanpaBingkai by remember { mutableLongStateOf(0L) }
+    // Total tanpa frame per episode: TIDAK di-reset saat ganti calon/cari ulang,
+    // supaya tenggat benar-benar berlaku walau calon bergilir tiap 10 dtk.
+    var totalTanpaBingkai by remember { mutableLongStateOf(0L) }
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sudahCariUlang by remember { mutableIntStateOf(0) }
     var hostSuksesTercatat by remember { mutableStateOf<String?>(null) }
@@ -322,7 +325,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // bangkit dengan buffer terlalu tipis di jaringan yang
             // baru terbukti lambat hanya menjadwalkan macet berikut.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 60_000, 800, 2_500)
+                .setBufferDurationsMs(30_000, 60_000, 500, 2_500)
                 // Utamakan durasi buffer daripada ukuran byte: di 4G
                 // naik-turun kualitas varian berubah, target waktu
                 // buffer tetap tercapai (fitur Media3 terbuka).
@@ -377,7 +380,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // calon lolos validasi OkHttp di HP tetapi gagal dimuat
         // pemutar di semua judul (laporan pengguna 2026-12-17).
         val pabrik = OkHttpDataSource.Factory(Katalog.http.newBuilder()
-            .addInterceptor(PenambahResolusi).build())
+            .addInterceptor(PenambahResolusi)
+            .addInterceptor(PlaylistLangsung).build())
             // Byte segmen ikut terukur meter bersama di atas.
             .setTransferListener(Sumber.meterBandwidth(ctx).transferListener)
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
@@ -480,7 +484,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             sudahCariUlang += 1; memuat = true
             scope.launch {
                 val mulaiLangsung = java.util.concurrent.atomic.AtomicBoolean(false)
-                val baru = Sumber.calon(judul.id, episode,
+                val baru = withTimeoutOrNull(24000) { Sumber.calon(judul.id, episode,
                     kecualiHost = hostMati, paksaSegar = true,
                     cadanganId = judul.cadanganId,
                     cadanganRute = judul.cadanganRute,
@@ -497,7 +501,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                                 indeks = 0; memuat = false; gagal = false
                                 siapkan(calon[0], posisi)
                             }
-                    })
+                    }) } ?: emptyList()
                 if (mulaiLangsung.get()) {
                     if (baru.isNotEmpty())
                         calon = calon + baru.filter { c -> calon.none { it.url == c.url } }
@@ -511,10 +515,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     }
 
     fun cobaLagi() {
-        gagal = false; memuat = true; sudahCariUlang = 0
+        gagal = false; memuat = true; sudahCariUlang = 0; totalTanpaBingkai = 0
         scope.launch {
             val mulaiLangsung = java.util.concurrent.atomic.AtomicBoolean(false)
-            val baru = Sumber.calon(judul.id, episode,
+            val baru = withTimeoutOrNull(24000) { Sumber.calon(judul.id, episode,
                 kecualiHost = hostMati, paksaSegar = true,
                     cadanganId = judul.cadanganId,
                     cadanganRute = judul.cadanganRute,
@@ -531,17 +535,17 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                                 indeks = 0; memuat = false; gagal = false
                                 siapkan(calon[0], posisi)
                             }
-                    })
+                    }) } ?: emptyList()
             // Semua host sudah dikecualikan tapi tetap kosong: coba sekali
             // lagi tanpa pengecualian, host bisa pulih.
             val akhir = if (baru.isEmpty() && hostMati.isNotEmpty()) {
                 hostMati = emptySet()
-                Sumber.calon(judul.id, episode, paksaSegar = true,
+                withTimeoutOrNull(24000) { Sumber.calon(judul.id, episode, paksaSegar = true,
                     cadanganId = judul.cadanganId, cadanganRute = judul.cadanganRute,
                     bersihTambahan = judul.bersihTambahan,
                     tolakPenyedia = judul.tolakPenyedia,
                     cadanganEpisode = judul.cadanganEpisode,
-                    judulTeks = judul.judul, donghua = "donghua" in judul.baris)
+                    judulTeks = judul.judul, donghua = "donghua" in judul.baris) } ?: emptyList()
             } else baru
             if (mulaiLangsung.get()) {
                 if (akhir.isNotEmpty())
@@ -745,6 +749,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         val pengamat = LifecycleEventObserver { _, kejadian ->
             if (kejadian == Lifecycle.Event.ON_STOP) {
                 player.pause()
+                // Kecepatan terukur jadi tebakan awal sesi berikut.
+                if (posisi > 0) Sumber.simpanBandwidth(ctx)
                 if (posisi > 0) Simpanan.simpanProgres(ctx,
                     Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
             }
@@ -807,6 +813,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         onDispose {
             if (posisi > 0) Simpanan.simpanProgres(ctx,
                 Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
+            if (posisi > 0) Sumber.simpanBandwidth(ctx)
             player.removeListener(pendengar); player.release()
         }
     }
@@ -905,16 +912,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true)
                 }
             } else bufferingSejak = 0
-            // Tenggat total 30 detik tanpa frame pertama: tampilkan
+            // Tenggat total 45 detik tanpa frame pertama: tampilkan
             // gagal + Coba lagi, jangan stuck Memuat ber menit-menit
             // (Black Clover ep1 2026-12-17). Pencarian latar yang
             // akhirnya berhasil tetap memulihkan layar lewat frame.
-            if (!bingkai && !gagal && !memuat && calon.isNotEmpty()) {
-                tanpaBingkai += 500
-                if (tanpaBingkai >= 45000) {
-                    tanpaBingkai = 0; gagal = true; memuat = false
+            if (!bingkai && !gagal && calon.isNotEmpty()) {
+                totalTanpaBingkai += 500
+                if (totalTanpaBingkai >= 45000) {
+                    totalTanpaBingkai = 0; gagal = true; memuat = false
                 }
-            } else tanpaBingkai = 0
+            } else if (bingkai) totalTanpaBingkai = 0
             posisiTerakhir = posisi
         }
     }
