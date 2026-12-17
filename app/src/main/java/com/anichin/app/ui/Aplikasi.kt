@@ -43,6 +43,19 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import kotlin.math.absoluteValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.material.icons.filled.Notifications
@@ -214,9 +227,17 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val populer = daftar.filter { "populer" in it.baris && it !in tren }
     val film = daftar.filter { "film" in it.baris }
     // Banner diambil di luar Tren supaya judulnya tidak tampil dua kali.
-    val hero = daftar.firstOrNull { "tren" !in it.baris && it.banner.isNotBlank() }
-        ?: daftar.firstOrNull()
     val lanjut = remember { Simpanan.progres(ctx) }
+    // Unggulan campuran, maks 5: judul yang terakhir ditonton dulu (jadi
+    // Lanjutkan), lalu judul bergambar poster di luar baris Tren.
+    val terakhirTonton = daftar.firstOrNull { it.id == lanjut.firstOrNull()?.id }
+        ?.takeIf { it.poster.isNotBlank() }
+    val unggulan = (listOfNotNull(terakhirTonton) +
+        daftar.filter { "tren" !in it.baris && it.poster.isNotBlank() })
+        .distinctBy { it.id }.take(5)
+        .ifEmpty { daftar.filter { it.poster.isNotBlank() }.take(5) }
+    val hero = unggulan.firstOrNull()
+    var favoritSet by remember { mutableStateOf(Simpanan.favorit(ctx)) }
     // Cari tautan lebih awal untuk tontonan yang paling mungkin diketuk.
     LaunchedEffect(Unit) {
         val terakhir = lanjut.firstOrNull()
@@ -231,55 +252,126 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val sapaan = when { jam < 11 -> "Selamat pagi"; jam < 15 -> "Selamat siang"
         jam < 19 -> "Selamat sore"; else -> "Selamat malam" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = ruangBawah())) {
-        // Bagian atas sinematik: banner penuh layar, bar atas transparan
-        // di atasnya (nama + cari + notifikasi), tanpa tab kategori.
+        // Bagian atas: latar poster buram, bar atas transparan (nama + cari
+        // + notifikasi), kartu poster di tengah dengan tetangga mengintip.
         item {
-            Box(Modifier.fillMaxWidth().aspectRatio(4f / 5f)
-                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(KremGelap)
-                .then(if (hero != null) Modifier.clickable { onDetail(hero) } else Modifier)) {
-                if (hero != null) {
-                    AsyncImage(hero.banner.ifBlank { hero.poster }, hero.judul,
-                        Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                }
+            val status = rememberPagerState(pageCount = { unggulan.size })
+            val sekarang = unggulan.getOrNull(status.currentPage)
+            // Geser otomatis tiap 6 detik; berhenti selama jari menarik,
+            // hitungan mulai ulang dari nol sesudah halaman menetap.
+            val ditarik by status.interactionSource.collectIsDraggedAsState()
+            val hitung = remember { Animatable(0f) }
+            LaunchedEffect(status.settledPage, ditarik, unggulan.size) {
+                hitung.snapTo(0f)
+                if (unggulan.size < 2 || ditarik) return@LaunchedEffect
+                hitung.animateTo(1f, tween(6000, easing = LinearEasing))
+                status.animateScrollToPage((status.settledPage + 1) % unggulan.size)
+            }
+            Box(Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                .background(Color(0xFF08080A))) {
+                if (sekarang != null) AsyncImage(sekarang.poster, null,
+                    Modifier.matchParentSize().blur(48.dp), contentScale = ContentScale.Crop,
+                    alpha = 0.55f)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color(0x99000000), 0.25f to Color.Transparent,
-                    0.55f to Color(0x80000000), 1f to Color(0xF2000000))))
-                Row(Modifier.align(Alignment.TopStart).fillMaxWidth().statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(androidx.compose.ui.text.buildAnnotatedString {
-                        withStyle(androidx.compose.ui.text.SpanStyle(color = Color.White)) { append("ani") }
-                        withStyle(androidx.compose.ui.text.SpanStyle(color = Vermillion)) { append("chin") }
-                    }, modifier = Modifier.weight(1f), fontWeight = FontWeight.Black,
-                        fontSize = 30.sp, letterSpacing = (-1.2).sp)
-                    Box(Modifier.size(40.dp).clickable { onJelajah() }, Alignment.Center) {
-                        Icon(Icons.Filled.Search, "Cari", tint = Putih)
+                    0f to Color(0x66000000), 0.5f to Color(0x33000000), 1f to Color(0xF208080A))))
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = 24.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(androidx.compose.ui.text.buildAnnotatedString {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = Color.White)) { append("ani") }
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = Vermillion)) { append("chin") }
+                        }, modifier = Modifier.weight(1f), fontWeight = FontWeight.Black,
+                            fontSize = 30.sp, letterSpacing = (-1.2).sp)
+                        Box(Modifier.size(40.dp).clickable { onJelajah() }, Alignment.Center) {
+                            Icon(Icons.Filled.Search, "Cari", tint = Putih)
+                        }
+                        Box(Modifier.size(40.dp), Alignment.Center) {
+                            Icon(Icons.Filled.Notifications, "Notifikasi", tint = Putih)
+                            Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 9.dp)
+                                .size(8.dp).clip(CircleShape).background(Vermillion))
+                        }
                     }
-                    Box(Modifier.size(40.dp), Alignment.Center) {
-                        Icon(Icons.Filled.Notifications, "Notifikasi", tint = Putih)
-                        Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 9.dp)
-                            .size(8.dp).clip(CircleShape).background(Vermillion))
-                    }
-                }
-                if (hero != null) Column(Modifier.align(Alignment.BottomStart)
-                    .padding(horizontal = 20.dp, vertical = 20.dp)) {
-                    Text(hero.judul, color = Putih, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.displaySmall)
-                    val meta = listOfNotNull(
-                        hero.tahun.takeIf { it > 0 }?.toString(),
-                        hero.genre.take(2).joinToString(", ") { labelGenre(it) }.ifBlank { null },
-                        hero.skor.takeIf { it > 0 }?.let { "★ %.1f".format(it) }).joinToString(" · ")
-                    Text(meta, color = Color(0xFFD8D4E0), style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 8.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { onPutar(hero, hero.episodePertama) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(50)) {
-                        Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF16151A))
-                        Text(" Putar", color = Color(0xFF16151A), fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp)
+                    if (sekarang != null) {
+                        val lebarKartu = 200.dp
+                        val sisi = (LocalConfiguration.current.screenWidthDp.dp - lebarKartu) / 2
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalPager(status, Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = sisi),
+                            pageSize = PageSize.Fixed(lebarKartu), pageSpacing = 14.dp) { i ->
+                            val j = unggulan[i]
+                            val jarak = ((status.currentPage - i) + status.currentPageOffsetFraction)
+                                .absoluteValue.coerceIn(0f, 1f)
+                            Box(Modifier.width(lebarKartu).aspectRatio(2f / 3f)
+                                .graphicsLayer {
+                                    val skala = lerp(1f, 0.86f, jarak)
+                                    scaleX = skala; scaleY = skala
+                                    alpha = lerp(1f, 0.6f, jarak)
+                                }
+                                .clip(RoundedCornerShape(24.dp)).background(KremGelap)
+                                .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(24.dp))
+                                .clickable { onDetail(j) }) {
+                                AsyncImage(j.poster, j.judul, Modifier.matchParentSize(),
+                                    contentScale = ContentScale.Crop)
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text(sekarang.judul, color = Putih, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.headlineMedium,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp))
+                        val meta = listOfNotNull(
+                            sekarang.tahun.takeIf { it > 0 }?.toString(),
+                            sekarang.genre.take(2).joinToString(", ") { labelGenre(it) }
+                                .ifBlank { null },
+                            sekarang.skor.takeIf { it > 0 }?.let { "★ %.1f".format(it) })
+                            .joinToString(" · ")
+                        Text(meta, color = Color(0xFFD8D4E0), textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                        Spacer(Modifier.height(16.dp))
+                        val prog = lanjut.firstOrNull { it.id == sekarang.id }
+                        val disimpan = sekarang.id in favoritSet
+                        Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = {
+                                    onPutar(sekarang, prog?.episode ?: sekarang.episodePertama) },
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                                shape = RoundedCornerShape(50)) {
+                                Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF16151A))
+                                Text(if (prog != null) " Lanjutkan Eps ${prog.episode}" else " Putar",
+                                    color = Color(0xFF16151A), fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp, maxLines = 1)
+                            }
+                            Box(Modifier.size(48.dp).clip(CircleShape)
+                                .background(Color(0x29FFFFFF))
+                                .border(1.dp, if (disimpan) Vermillion else Color(0x33FFFFFF), CircleShape)
+                                .clickable {
+                                    Simpanan.ubahFavorit(ctx, sekarang.id)
+                                    favoritSet = Simpanan.favorit(ctx) },
+                                Alignment.Center) {
+                                Icon(if (disimpan) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    if (disimpan) "Hapus dari daftar" else "Tambah ke daftar",
+                                    tint = if (disimpan) Vermillion else Putih)
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            repeat(unggulan.size) { i ->
+                                val isi = when {
+                                    i < status.currentPage -> 1f
+                                    i == status.currentPage -> hitung.value
+                                    else -> 0f
+                                }
+                                Box(Modifier.padding(horizontal = 2.dp).size(26.dp, 4.dp)
+                                    .clip(CircleShape).background(Color(0x40FFFFFF))) {
+                                    Box(Modifier.fillMaxHeight().fillMaxWidth(isi)
+                                        .background(Color.White))
+                                }
+                            }
+                        }
                     }
                 }
             }
