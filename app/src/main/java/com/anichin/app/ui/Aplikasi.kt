@@ -283,13 +283,14 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val tergulir by remember { derivedStateOf {
         gulir.firstVisibleItemIndex > 0 || gulir.firstVisibleItemScrollOffset > 8 } }
     val pekat by animateFloatAsState(if (tergulir) 1f else 0f, tween(200), label = "statusBar")
+    val status = rememberPagerState(pageCount = { unggulan.size })
     // Di atas banner gelap ikon harus terang, termasuk pada mode terang.
     val tampilan = LocalView.current
     val gelap = Mode.gelap
     DisposableEffect(gelap, tergulir) {
         val bilah = (tampilan.context as? Activity)?.window
             ?.let { WindowCompat.getInsetsController(it, tampilan) }
-        bilah?.isAppearanceLightStatusBars = !gelap && tergulir
+        bilah?.isAppearanceLightStatusBars = false
         onDispose { bilah?.isAppearanceLightStatusBars = !gelap }
     }
     Box(Modifier.fillMaxSize()) {
@@ -298,7 +299,6 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         // Bagian atas: latar poster buram, bar atas transparan (nama + cari
         // + notifikasi), kartu poster di tengah dengan tetangga mengintip.
         item {
-            val status = rememberPagerState(pageCount = { unggulan.size })
             val sekarang = unggulan.getOrNull(status.currentPage)
             // Geser otomatis tiap 6 detik; berhenti selama jari menarik,
             // hitungan mulai ulang dari nol sesudah halaman menetap.
@@ -457,8 +457,16 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         baris("Populer", populer)
         baris("Film", film)
     }
+    // Saat digulir, status bar memakai tampilan banner (poster buram + gradasi)
+    // agar warnanya sama dengan posisi paling atas, tidak hitam polos.
     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
-        .graphicsLayer { alpha = pekat }.background(Krem))
+        .graphicsLayer { alpha = pekat }.background(Color(0xFF08080A))) {
+        val poster = unggulan.getOrNull(status.currentPage)?.poster
+        if (poster != null) AsyncImage(poster, null,
+            Modifier.matchParentSize().blur(48.dp), contentScale = ContentScale.Crop,
+            alpha = 0.55f)
+        Box(Modifier.matchParentSize().background(Color(0x66000000)))
+    }
     }
 }
 
