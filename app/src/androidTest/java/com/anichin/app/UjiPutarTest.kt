@@ -25,6 +25,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.anichin.app.data.Katalog
+import com.anichin.app.data.Calon
 import com.anichin.app.data.Sumber
 import com.anichin.app.pemutar.SubOverlay
 import com.anichin.app.pemutar.Kualitas
@@ -82,6 +83,28 @@ class UjiPutarTest {
         assertTrue(batasOtomatis(1_000, 8_000_000, true) == 360)
         assertTrue(batasOtomatis(10_000, 8_000_000, true) == 480)
         Log.i("UjiPutar", "batasOtomatis 480/720/1080/360 sesuai buffer+estimasi")
+    }
+
+    @Test
+    fun macetLompatKeluargaLainBukanMegaplay() {
+        // VidTube+MegaPlay satu gudang (pengguna 2026-12-17 17:35):
+        // macet vidtube wajib lompat keluarga lain bersub selaras,
+        // megaplay hanya bila keluarga lain tidak ada.
+        fun c(penyedia: String, selaras: Boolean = true) = Calon(
+            "https://$penyedia.contoh/v.m3u8", "https://$penyedia.contoh/",
+            "Sub", penyedia = penyedia, selaras = selaras, bersih = true)
+        assertTrue(Sumber.keluarga("vidtube") == Sumber.keluarga("megaplay"))
+        assertTrue(Sumber.keluarga("vidtube") != Sumber.keluarga("anikage"))
+        val antrean = listOf(c("vidtube"), c("megaplay"), c("anikage"))
+        assertTrue(Sumber.indeksBedaKeluarga(antrean, 1, "vidtube") { true } == 2)
+        // Keluarga lain belum selaras: yang selaras sekeluarga tidak
+        // menang; keluarga lain tetap dipilih sesudah putaran selaras.
+        val belumSelaras = listOf(c("vidtube"), c("megaplay"), c("kickass", false))
+        assertTrue(Sumber.indeksBedaKeluarga(belumSelaras, 1, "vidtube") { true } == 2)
+        // Hanya megaplay tersisa: null, pemanggil pakai antrean berikut.
+        val sisa = listOf(c("vidtube"), c("megaplay"))
+        assertTrue(Sumber.indeksBedaKeluarga(sisa, 1, "vidtube") { true } == null)
+        Log.i("UjiPutar", "lompat keluarga vidtube->anikage, megaplay terakhir")
     }
 
     @Test

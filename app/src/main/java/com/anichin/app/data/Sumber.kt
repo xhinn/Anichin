@@ -60,6 +60,36 @@ object Sumber {
     // Dua pintu cepat gudang sama: vidtube terukur lebih cepat
     // (median hangat 174 ms) daripada megaplay (245 ms).
     private val PINTU_CEPAT = setOf("vidtube", "megaplay")
+
+    // VidTube dan MegaPlay dua pintu ke gudang video yang SAMA:
+    // dihitung satu keluarga di mana pun keragaman dinilai
+    // (antrean dini, syarat 2 penyedia, ganti jalur saat macet).
+    // Menghitungnya dua sumber membuat macet vidtube pindah ke
+    // megaplay dengan masalah gudang yang sama (tangkapan layar
+    // pengguna 2026-12-17 17:35, berlaku semua judul).
+    fun keluarga(penyedia: String): String =
+        if (penyedia in PINTU_CEPAT) "pintu-cepat" else penyedia
+
+    /**
+     * Indeks calon pertama dari keluarga gudang BERBEDA sesudah
+     * [mulai]: sub terbukti selaras didahulukan, lalu keluarga
+     * berbeda apa pun yang bukan dub. Null bila tidak ada —
+     * pemanggil jatuh ke antrean berikutnya (mis. megaplay
+     * sesudah vidtube) sebagai jalan terakhir.
+     */
+    fun indeksBedaKeluarga(calon: List<Calon>, mulai: Int,
+                           penyediaGagal: String?,
+                           kualitasCocok: (Calon) -> Boolean): Int? {
+        val keluargaGagal = penyediaGagal?.let { keluarga(it) }
+        fun cocok(i: Int, wajibSelaras: Boolean): Boolean {
+            val c = calon[i]
+            return !c.dub && keluarga(c.penyedia) != keluargaGagal &&
+                (!wajibSelaras || c.selaras) && kualitasCocok(c)
+        }
+        return (mulai until calon.size).firstOrNull { cocok(it, true) }
+            ?: (mulai until calon.size).firstOrNull { cocok(it, false) }
+    }
+
     private fun urutanPintu(penyedia: String): Int = when (penyedia) {
         "vidtube" -> 0
         "megaplay" -> 1
@@ -294,7 +324,7 @@ object Sumber {
                 val sisaDini = siap.drop(1).toMutableList()
                 while (sisaDini.isNotEmpty() && beragamDini.size < 12) {
                     val beda = sisaDini.firstOrNull {
-                        it.penyedia !in beragamDini.map { c -> c.penyedia } }
+                        keluarga(it.penyedia) !in beragamDini.map { c -> keluarga(c.penyedia) } }
                     beragamDini += (beda ?: sisaDini.first())
                     sisaDini.remove(beragamDini.last())
                 }
@@ -404,7 +434,7 @@ object Sumber {
                 // awal, pra-ambil Detail menyembunyikan tunggu ini).
                 val penyediaBersih = terkumpulSumber
                     .filter { it.bersih && !it.dub }
-                    .map { it.penyedia }.distinct().size
+                    .map { keluarga(it.penyedia) }.distinct().size
                 // Batas tunggu dipotong (pengguna 2026-12-17 01:56
                 // "Masih lambat memuat"): pintu cepat siap 0,2-0,5 dtk
                 // terukur, sumber utama 3-25 dtk; batas lama 7-8 dtk +
@@ -448,7 +478,7 @@ object Sumber {
                 if (!tungguSemua &&
                     terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
                     terkumpulSumber.filter { it.bersih && !it.dub }
-                        .map { it.penyedia }.distinct().size >= 2 &&
+                        .map { keluarga(it.penyedia) }.distinct().size >= 2 &&
                     System.currentTimeMillis() - bersihSejak >= 600) break
             }
             terkumpulSumber
@@ -522,7 +552,7 @@ object Sumber {
         // tetap mati di pemutar (host segmen beda), dan tanpa sisa
         // ini cadangan tidak pernah dicoba.
         fun beragam(daftar: List<Calon>): List<Calon> {
-            val perPenyedia = daftar.groupBy { it.penyedia }.values.map { grup ->
+            val perPenyedia = daftar.groupBy { keluarga(it.penyedia) }.values.map { grup ->
                 grup.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                     .thenBy { it.subMenempel }
                     .thenBy { urutanPintu(it.penyedia) }
@@ -544,7 +574,7 @@ object Sumber {
             // di-cache: calon tunggal itu bisa mati dan semua judul
             // stuck di cache buruk 5 menit (AoT ep1 2026-12-17).
             if (kecualiHost.isEmpty() &&
-                (penuh.map { it.penyedia }.distinct().size >= 2 || penuh.size >= 4))
+                (penuh.map { keluarga(it.penyedia) }.distinct().size >= 2 || penuh.size >= 4))
                 synchronized(cacheCalon) {
                     cacheCalon[kunciCache] = System.currentTimeMillis() to penuh }
             return@withContext penuh

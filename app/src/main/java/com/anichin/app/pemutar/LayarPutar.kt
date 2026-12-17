@@ -410,7 +410,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         bingkai = false
     }
 
-    fun gantiCalon(berikutnya: Int, blacklist: Boolean = true) {
+    // lompatKeluarga: macet/error wajib lompat ke keluarga gudang
+    // lain (vidtube+megaplay satu keluarga), bukan tetangga
+    // antrean berikutnya. Pilihan manual penonton tidak dilompatkan.
+    fun gantiCalon(berikutnya: Int, blacklist: Boolean = true,
+                   lompatKeluarga: Boolean = blacklist) {
         if (blacklist) calon.getOrNull(indeks)?.let { c ->
             runCatching { java.net.URI(c.url).host }.getOrNull()
                 ?.let { hostMati = hostMati + it
@@ -426,10 +430,13 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // mengganti ke tetangga sekeluarga mengulang macet yang sama
         // (susunan sumber, perintah pengguna 2026-12-17).
         val penyediaGagal = calon.getOrNull(indeks)?.penyedia
-        val bedaPenyedia = if (blacklist && berikutnya < calon.size)
-            (berikutnya until calon.size).firstOrNull {
-                !calon[it].dub && calon[it].penyedia != penyediaGagal &&
-                (kualitasPilih == 0 || Kualitas.punya(calon[it], kualitasPilih)) }
+        // Beda KELUARGA gudang, bukan sekadar beda nama penyedia:
+        // vidtube macet tidak boleh pindah ke megaplay (gudang
+        // sama) selama ada keluarga lain bersub selaras; megaplay
+        // hanya jalan terakhir bila keluarga lain tidak ada.
+        val bedaPenyedia = if (lompatKeluarga && berikutnya < calon.size)
+            Sumber.indeksBedaKeluarga(calon, berikutnya, penyediaGagal) {
+                kualitasPilih == 0 || Kualitas.punya(it, kualitasPilih) }
             else null
         val tujuan = bedaPenyedia ?: if (kualitasPilih > 0 && berikutnya < calon.size &&
             !Kualitas.punya(calon[berikutnya], kualitasPilih))
@@ -829,7 +836,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat &&
                 player.bufferedPosition <= 0) {
                 macetSejak += 500
-                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false) }
+                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true) }
             } else macetSejak = 0
             // Macet di tengah (buffering 10 dtk, posisi tidak maju):
             // ganti jalur otomatis, penonton tidak menunggu host mati.
@@ -846,7 +853,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                         .setMaxVideoSize(854, 480).build()
                 }
                 if (bufferingSejak >= 6000) {
-                    bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false)
+                    bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true)
                 }
             } else bufferingSejak = 0
             // Tenggat total 30 detik tanpa frame pertama: tampilkan
