@@ -118,7 +118,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                         .clip(RoundedCornerShape(16.dp))
                         .background(Brush.horizontalGradient(
                             listOf(Color(0xFFE8472C), Color(0xFFD93A22))))
-                        .clickable { DebugWaktu.ketuk(); onPutar(epAktif) } // DEBUG-WAKTU,
+                        .clickable { DebugWaktu.ketuk(); onPutar(epAktif) }, // DEBUG-WAKTU
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.PlayArrow, null, tint = Putih,
