@@ -312,9 +312,16 @@ object Sumber {
         } ?: upstream
 
     private fun ambilTeks(url: String): String {
-        val r = Katalog.http.newCall(Request.Builder().url(url)
-            .header("User-Agent", UA).header("Referer", Katalog.basisSumber + "/").build()).execute()
-        return r.body?.string() ?: ""
+        // Batas keras: siapkan() memegang kunci synchronized selama
+        // ambil csrf/kunci; tanpa callTimeout satu hang di 4G
+        // mengunci sumber utama untuk SEMUA judul berikutnya
+        // (pengguna 2026-12-18: masih banyak tidak bisa ditonton).
+        return Katalog.http.newBuilder()
+            .callTimeout(6, TimeUnit.SECONDS).build()
+            .newCall(Request.Builder().url(url)
+                .header("User-Agent", UA)
+                .header("Referer", Katalog.basisSumber + "/").build())
+            .execute().use { it.body?.string() ?: "" }
     }
 
     @Synchronized
@@ -383,7 +390,9 @@ object Sumber {
             .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
             .put("d", Base64.encodeToString(data, Base64.NO_WRAP))
             .put("n", Base64.encodeToString(nonce, Base64.NO_WRAP))
-        val r = Katalog.http.newCall(Request.Builder().url("$basis/api/q")
+        val r = Katalog.http.newBuilder()
+            .callTimeout(12, TimeUnit.SECONDS).build()
+            .newCall(Request.Builder().url("$basis/api/q")
             .header("User-Agent", UA).header("Referer", "$basis/")
             .header("X-CSRF-Token", csrf!!)
             .post(amplop.toString().toRequestBody("application/json".toMediaType())).build()).execute()
@@ -569,7 +578,7 @@ object Sumber {
             // Pintu cepat ketiga dicari paralel juga: 2 permintaan kecil,
             // melewati API utama yang bisa lambat/gagal (2026-12-16).
             val megaplay = lingkupSumber.async {
-                withTimeoutOrNull(8000) {
+                withTimeoutOrNull(15000) {
                     mentahPintuCepat(Katalog.basisMegaplay, "megaplay",
                         id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
@@ -580,7 +589,7 @@ object Sumber {
             // vs 245 ms (2026-12-17). Gudang sama, host beda:
             // cadangan bila pintu megaplay lambat/mati.
             val vidtube = lingkupSumber.async {
-                withTimeoutOrNull(8000) {
+                withTimeoutOrNull(15000) {
                     mentahPintuCepat(Katalog.basisVidtube, "vidtube",
                         id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
@@ -1016,7 +1025,7 @@ object Sumber {
                     .put("variables", variabel).toString()
                     .toRequestBody("application/json".toMediaType())
                 val teks = Katalog.http.newBuilder()
-                    .callTimeout(8, TimeUnit.SECONDS).build()
+                    .callTimeout(5, TimeUnit.SECONDS).build()
                     .newCall(Request.Builder()
                         .url("https://graphql.anilist.co")
                         .header("User-Agent", UA).post(badan).build())
