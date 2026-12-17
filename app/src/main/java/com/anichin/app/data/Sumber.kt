@@ -1,9 +1,5 @@
 package com.anichin.app.data
 
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.CompletableDeferred
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
@@ -60,36 +56,6 @@ object Sumber {
     // Dua pintu cepat gudang sama: vidtube terukur lebih cepat
     // (median hangat 174 ms) daripada megaplay (245 ms).
     private val PINTU_CEPAT = setOf("vidtube", "megaplay")
-
-    // VidTube dan MegaPlay dua pintu ke gudang video yang SAMA:
-    // dihitung satu keluarga di mana pun keragaman dinilai
-    // (antrean dini, syarat 2 penyedia, ganti jalur saat macet).
-    // Menghitungnya dua sumber membuat macet vidtube pindah ke
-    // megaplay dengan masalah gudang yang sama (tangkapan layar
-    // pengguna 2026-12-17 17:35, berlaku semua judul).
-    fun keluarga(penyedia: String): String =
-        if (penyedia in PINTU_CEPAT) "pintu-cepat" else penyedia
-
-    /**
-     * Indeks calon pertama dari keluarga gudang BERBEDA sesudah
-     * [mulai]: sub terbukti selaras didahulukan, lalu keluarga
-     * berbeda apa pun yang bukan dub. Null bila tidak ada —
-     * pemanggil jatuh ke antrean berikutnya (mis. megaplay
-     * sesudah vidtube) sebagai jalan terakhir.
-     */
-    fun indeksBedaKeluarga(calon: List<Calon>, mulai: Int,
-                           penyediaGagal: String?,
-                           kualitasCocok: (Calon) -> Boolean): Int? {
-        val keluargaGagal = penyediaGagal?.let { keluarga(it) }
-        fun cocok(i: Int, wajibSelaras: Boolean): Boolean {
-            val c = calon[i]
-            return !c.dub && keluarga(c.penyedia) != keluargaGagal &&
-                (!wajibSelaras || c.selaras) && kualitasCocok(c)
-        }
-        return (mulai until calon.size).firstOrNull { cocok(it, true) }
-            ?: (mulai until calon.size).firstOrNull { cocok(it, false) }
-    }
-
     private fun urutanPintu(penyedia: String): Int = when (penyedia) {
         "vidtube" -> 0
         "megaplay" -> 1
@@ -235,59 +201,7 @@ object Sumber {
      * lolos (atau batas 3,5 detik) langsung kembali, tercepat di depan.
      * Host di [kecualiHost] (sudah terbukti mati) tidak dicoba lagi.
      */
-    private class Pencarian(val pertama: CompletableDeferred<List<Calon>>,
-                            val hasil: Deferred<List<Calon>>)
-    private val berjalan = mutableMapOf<String, Pencarian>()
-    // Lingkup seumur proses: pindah layar tidak membatalkan pencarian.
-    private val lingkupBersama = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
-    /**
-     * Pencarian yang sama dan masih berjalan dipakai bersama: Putar yang
-     * diketuk saat pra-ambil belum selesai tidak mencari lagi dari nol.
-     * Cari ulang (paksaSegar, tungguSemua, kecualiHost) tetap baru.
-     */
     suspend fun calon(id: Int, episode: Int,
-                      kecualiHost: Set<String> = emptySet(),
-                      paksaSegar: Boolean = false,
-                      cadanganId: Int = 0, cadanganRute: String = "",
-                      bersihTambahan: List<String> = emptyList(),
-                      tolakPenyedia: List<String> = emptyList(),
-                      cadanganEpisode: List<Int> = emptyList(),
-                      judulTeks: String = "", donghua: Boolean = false,
-                      tungguSemua: Boolean = false,
-                      onPertama: ((List<Calon>) -> Unit)? = null): List<Calon> {
-        if (paksaSegar || tungguSemua || kecualiHost.isNotEmpty())
-            return cariCalon(id, episode, kecualiHost, paksaSegar, cadanganId,
-                cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
-                judulTeks, donghua, tungguSemua, onPertama)
-        val kunciCari = listOf(id, episode, cadanganId, cadanganRute, bersihTambahan,
-            tolakPenyedia, cadanganEpisode, judulTeks, donghua).joinToString("/")
-        val cari = synchronized(berjalan) {
-            berjalan[kunciCari] ?: run {
-                val pertama = CompletableDeferred<List<Calon>>()
-                val baru = Pencarian(pertama, lingkupBersama.async {
-                    cariCalon(id, episode, emptySet(), false, cadanganId,
-                        cadanganRute, bersihTambahan, tolakPenyedia, cadanganEpisode,
-                        judulTeks, donghua, false) { pertama.complete(it) }
-                })
-                berjalan[kunciCari] = baru
-                baru.hasil.invokeOnCompletion {
-                    synchronized(berjalan) {
-                        if (berjalan[kunciCari] === baru) berjalan.remove(kunciCari)
-                    }
-                }
-                baru
-            }
-        }
-        return coroutineScope {
-            val kabar = onPertama?.let { kirim -> launch { kirim(cari.pertama.await()) } }
-            val hasil = cari.hasil.await()
-            if (cari.pertama.isCompleted) kabar?.join() else kabar?.cancel()
-            hasil
-        }
-    }
-
-    private suspend fun cariCalon(id: Int, episode: Int,
                       kecualiHost: Set<String> = emptySet(),
                       paksaSegar: Boolean = false,
                       cadanganId: Int = 0, cadanganRute: String = "",
@@ -324,7 +238,7 @@ object Sumber {
                 val sisaDini = siap.drop(1).toMutableList()
                 while (sisaDini.isNotEmpty() && beragamDini.size < 12) {
                     val beda = sisaDini.firstOrNull {
-                        keluarga(it.penyedia) !in beragamDini.map { c -> keluarga(c.penyedia) } }
+                        it.penyedia !in beragamDini.map { c -> c.penyedia } }
                     beragamDini += (beda ?: sisaDini.first())
                     sisaDini.remove(beragamDini.last())
                 }
@@ -400,6 +314,15 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
+            // Sumber mandiri keenam dicari paralel juga: gudang
+            // FlixCloud/fernbucket, tidak ikut tumbang bersama
+            // keluarga pintu cepat maupun krussdomi.
+            val shikai = lingkupSumber.async {
+                withTimeoutOrNull(15000) {
+                    mentahShikai(id, episode, judulTeks, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             // Balapan antar-sumber, bukan antre di belakang sumber utama:
             // dulu hasilUtama.await() menahan semuanya sampai 25 dtk
             // walau pintu cepat sudah siap 2 dtk (Naruto Shippuden ep1
@@ -410,7 +333,7 @@ object Sumber {
             // sampai batas masing-masing (gagal jujur, bukan menyerah
             // dini). Berlaku semua judul/episode, bukan satu judul.
             val kanalSumber = Channel<List<Calon>>(Channel.UNLIMITED)
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai)
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
                     kanalSumber.trySend(runCatching { tugas.await() }
@@ -434,7 +357,7 @@ object Sumber {
                 // awal, pra-ambil Detail menyembunyikan tunggu ini).
                 val penyediaBersih = terkumpulSumber
                     .filter { it.bersih && !it.dub }
-                    .map { keluarga(it.penyedia) }.distinct().size
+                    .map { it.penyedia }.distinct().size
                 // Batas tunggu dipotong (pengguna 2026-12-17 01:56
                 // "Masih lambat memuat"): pintu cepat siap 0,2-0,5 dtk
                 // terukur, sumber utama 3-25 dtk; batas lama 7-8 dtk +
@@ -478,7 +401,7 @@ object Sumber {
                 if (!tungguSemua &&
                     terkumpulSumber.count { it.bersih && it.selaras && !it.dub } >= 6 &&
                     terkumpulSumber.filter { it.bersih && !it.dub }
-                        .map { keluarga(it.penyedia) }.distinct().size >= 2 &&
+                        .map { it.penyedia }.distinct().size >= 2 &&
                     System.currentTimeMillis() - bersihSejak >= 600) break
             }
             terkumpulSumber
@@ -552,7 +475,7 @@ object Sumber {
         // tetap mati di pemutar (host segmen beda), dan tanpa sisa
         // ini cadangan tidak pernah dicoba.
         fun beragam(daftar: List<Calon>): List<Calon> {
-            val perPenyedia = daftar.groupBy { keluarga(it.penyedia) }.values.map { grup ->
+            val perPenyedia = daftar.groupBy { it.penyedia }.values.map { grup ->
                 grup.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                     .thenBy { it.subMenempel }
                     .thenBy { urutanPintu(it.penyedia) }
@@ -574,7 +497,7 @@ object Sumber {
             // di-cache: calon tunggal itu bisa mati dan semua judul
             // stuck di cache buruk 5 menit (AoT ep1 2026-12-17).
             if (kecualiHost.isEmpty() &&
-                (penuh.map { keluarga(it.penyedia) }.distinct().size >= 2 || penuh.size >= 4))
+                (penuh.map { it.penyedia }.distinct().size >= 2 || penuh.size >= 4))
                 synchronized(cacheCalon) {
                     cacheCalon[kunciCache] = System.currentTimeMillis() to penuh }
             return@withContext penuh
@@ -1271,6 +1194,189 @@ object Sumber {
      * calon anikoto bersih (diangkat di calon()); encode donghua lain
      * bisa sub Mandarin menempel (Soul Land gugur pilot).
      */
+
+    /**
+     * Calon sumber mandiri keenam (shikai server Karl - 2 =
+     * MegaCloud/FlixCloud, CDN segmen fernbucket, beda gudang dari
+     * tsukuyomi/anipm/megaplay/vidtube/anikage/kickass): frame 3
+     * titik 12/12 bersih Frieren, Black Clover, One Piece, dan
+     * donghua Link Click (awal/dialog/akhir, tanpa kredit situs,
+     * watermark, promo, atau sub menempel) 2026-12-17. HLS nyata
+     * 1080p + 480p, audio native/English terpisah, VTT Inggris
+     * dialog terpisah. Playlist master/varian/audio dikirim base64
+     * ter-XOR playlistKey dari API; segmen AES-128 standar yang
+     * dibuka pemutar sesudah playlist dibuka lapisan DataSource
+     * (Sumber.pabrikPlaylist). Hanya server Karl - 2 yang dipakai:
+     * Karl - 3 hard-sub menempel haram, Koto = megaplay gudang
+     * sama, server lain belum lolos frame. Donghua hanya bersih
+     * bila katalog menandainya bersihTambahan "shikai" (Link Click
+     * frame bersih tetapi timeline-nya geser -32 dtk dari sub
+     * katalog, jadi tidak boleh menang tanpa bukti selaras).
+     * Selaras hanya bila timing VTT Inggris dialog cocok sub
+     * katalog (buktikanSelaras; trek Signs/Songs, Episode Name,
+     * dan Dubtitle AI tidak pernah dipakai bukti). Alamat API dari
+     * aturan Pages kunci "shikai".
+     */
+    private fun mentahShikai(id: Int, episode: Int, judulTeks: String,
+                             donghua: Boolean, kecualiHost: Set<String>,
+                             bersihTambahan: List<String>,
+                             tolakPenyedia: List<String>): List<Calon> {
+        if ("shikai" in tolakPenyedia) return emptyList()
+        val anilistId = idAnilist(id, judulTeks)
+        if (anilistId <= 0) return emptyList()
+        val basis = Katalog.basisShikai
+        val urlApi = "$basis/api/stream/direct?animeId=$anilistId" +
+            "&episode=$episode&provider=" +
+            URLEncoder.encode("Karl - 2", "UTF-8").replace("+", "%20") + "&audio=sub"
+        val j = ambilJson(urlApi, mapOf("Referer" to "https://www.shikai.biz/"))
+            ?: return emptyList()
+        if (!j.optBoolean("success")) return emptyList()
+        val url = j.optString("streamUrl")
+        val kunci = j.optString("playlistKey")
+        if (!url.contains(".m3u8") || kunci.isBlank()) return emptyList()
+        if (runCatching { java.net.URI(url).host }.getOrNull() in kecualiHost) {
+            return emptyList()
+        }
+        val subs = mutableListOf<SubBerkas>()
+        val arr = j.optJSONArray("subtitles")
+        if (arr != null) for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            if (s.optString("language") != "en") continue
+            val label = s.optString("label")
+            // Hanya trek dialog penuh: Signs/Songs, Episode Name,
+            // dan Dubtitle AI bukan dialog (gerbang trek).
+            if (!label.contains("Full Subtitles", ignoreCase = true)) continue
+            var berkas = s.optString("url")
+            if (berkas.isBlank()) continue
+            if (berkas.startsWith("/")) berkas = basis + berkas
+            subs += SubBerkas("en", berkas)
+            break
+        }
+        val bersih = subs.isNotEmpty() &&
+            (!donghua || "shikai" in bersihTambahan)
+        val headers = mapOf("Referer" to "https://flixcloud.cc/")
+        val geser = if (bersih) buktikanSelaras(id, episode, subs,
+            mapOf("Referer" to "https://www.shikai.biz/")) else null
+        return listOf(Calon(url, "https://flixcloud.cc/", "Sub",
+            // VTT Inggris hanya bukti selaras; yang digambar
+            // penonton sub Indonesia katalog.
+            subs = emptyList(), dub = false, headers = headers,
+            penyedia = "shikai", server = "Karl - 2",
+            bersih = bersih, geserSubMs = geser ?: 0L,
+            cadangan = true, selaras = geser != null, audioJpn = true,
+            kunciPlaylist = kunci))
+    }
+
+    /**
+     * Buka playlist ter-XOR sumber keenam: isi base64 di-XOR kunci
+     * playlistKey (32 byte) menjadi playlist HLS biasa. Playlist
+     * polos sumber lain dikembalikan apa adanya.
+     */
+    fun bukaPlaylist(teks: String, kunciB64: String): String {
+        if (kunciB64.isBlank() || teks.contains("#EXTM3U")) return teks
+        return runCatching {
+            val kunci = Base64.decode(kunciB64, Base64.DEFAULT)
+            val data = Base64.decode(teks.trim(), Base64.DEFAULT)
+            val hasil = ByteArray(data.size) {
+                (data[it].toInt() xor kunci[it % kunci.size].toInt()).toByte()
+            }
+            String(hasil, Charsets.UTF_8)
+        }.getOrDefault(teks)
+    }
+
+    /**
+     * Lapisan DataSource pemutar untuk playlist ter-XOR: permintaan
+     * .m3u8 dibuka XOR-nya dan URI relatif di dalamnya dibuat
+     * absolut, segmen/kunci AES lewat apa adanya. Tanpa lapisan
+     * ini pemutar membaca master base64 sebagai playlist rusak.
+     * Ditulis mandiri dari pola DataSource Media3 resmi.
+     */
+    @OptIn(UnstableApi::class)
+    fun pabrikPlaylist(upstream: DataSource.Factory,
+                       kunciB64: String): DataSource.Factory =
+        if (kunciB64.isBlank()) upstream
+        else DataSource.Factory {
+            PlaylistXorDataSource(upstream.createDataSource(), kunciB64)
+        }
+
+    @OptIn(UnstableApi::class)
+    private class PlaylistXorDataSource(
+        private val hulu: DataSource,
+        private val kunciB64: String,
+    ) : DataSource {
+        private var isi: ByteArray? = null
+        private var posisi = 0
+        private var uriTerakhir: android.net.Uri? = null
+
+        override fun addTransferListener(
+            listener: androidx.media3.datasource.TransferListener) {
+            hulu.addTransferListener(listener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            uriTerakhir = dataSpec.uri
+            val jalur = dataSpec.uri.path ?: ""
+            if (!jalur.endsWith(".m3u8")) {
+                isi = null
+                return hulu.open(dataSpec)
+            }
+            // Playlist kecil: baca penuh dari hulu, buka XOR,
+            // buat URI relatif absolut terhadap URL playlist ini.
+            val penuh = DataSpec.Builder().setUri(dataSpec.uri)
+                .setFlags(dataSpec.flags).build()
+            hulu.open(penuh)
+            val mentah = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16384)
+            while (true) {
+                val n = hulu.read(buf, 0, buf.size)
+                if (n == -1) break
+                mentah.write(buf, 0, n)
+            }
+            hulu.close()
+            val teks = bukaPlaylist(String(mentah.toByteArray(),
+                Charsets.UTF_8), kunciB64)
+            val absolut = teks.lines().joinToString("\n") { baris ->
+                val t = baris.trim()
+                when {
+                    t.isEmpty() || t.startsWith("http") -> baris
+                    t.startsWith("#") -> Regex("URI=\"([^\"]+)\"")
+                        .replace(baris) { m ->
+                            val rel = m.groupValues[1]
+                            if (rel.startsWith("http")) m.value
+                            else "URI=\"" + gabung(
+                                dataSpec.uri.toString(), rel) + "\""
+                        }
+                    else -> gabung(dataSpec.uri.toString(), t)
+                }
+            }
+            isi = absolut.toByteArray(Charsets.UTF_8)
+            posisi = dataSpec.position.toInt().coerceIn(0, isi!!.size)
+            val sisa = isi!!.size - posisi
+            return if (dataSpec.length >= 0) minOf(sisa.toLong(),
+                dataSpec.length) else sisa.toLong()
+        }
+
+        override fun read(buffer: ByteArray, offset: Int,
+                          length: Int): Int {
+            val data = isi ?: return hulu.read(buffer, offset, length)
+            if (posisi >= data.size) return -1
+            val n = minOf(length, data.size - posisi)
+            System.arraycopy(data, posisi, buffer, offset, n)
+            posisi += n
+            return n
+        }
+
+        override fun getUri(): android.net.Uri? =
+            if (isi != null) uriTerakhir else hulu.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            hulu.responseHeaders
+
+        override fun close() {
+            if (isi != null) isi = null else hulu.close()
+        }
+    }
+
     private fun permintaan(c: Calon, url: String, range: Boolean = false): Request {
         val b = Request.Builder().url(url).header("User-Agent", UA)
         c.headers.forEach { (k, v) -> b.header(k, v) }
@@ -1291,7 +1397,8 @@ object Sumber {
         val t0 = System.currentTimeMillis()
         val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
         fun teks(url: String): String? = klien.newCall(permintaan(c, url)).execute().use { r ->
-            if (r.isSuccessful) r.body?.string() else null }
+            if (r.isSuccessful) r.body?.string()?.let {
+                bukaPlaylist(it, c.kunciPlaylist) } else null }
         // Calon berkas MP4 langsung (sub menempel): validasi Range awal,
         // bukan playlist. Tinggi/label dari metadata sumber dipertahankan.
         if (c.subMenempel || c.url.contains(".mp4") ||
@@ -1340,10 +1447,8 @@ object Sumber {
      * walau jalurnya ada. Maks 1080p, tidak mengarang.
      */
     fun kualitasDariMaster(master: String): List<Int> {
-        // Lebar ikut dihitung: 1920x816 (crop) adalah 1080p, bukan 720p.
-        val dariResolusi = Regex("RESOLUTION=\\s*(\\d+)x(\\d+)")
-            .findAll(master).map {
-                maxOf(it.groupValues[2].toInt(), it.groupValues[1].toInt() * 9 / 16) }
+        val dariResolusi = Regex("RESOLUTION=\\s*\\d+x(\\d+)")
+            .findAll(master).map { it.groupValues[1].toInt() }
         val dariNama = Regex("NAME=\"(\\d{3,4})p\"")
             .findAll(master).map { it.groupValues[1].toInt() }
         return (dariResolusi + dariNama).filter { it in 1..1080 }
@@ -1371,7 +1476,9 @@ object Sumber {
                             .callTimeout(5, TimeUnit.SECONDS).build()
                         val master = klien.newCall(permintaan(c, c.url))
                             .execute().use { r ->
-                                if (r.isSuccessful) r.body?.string() else null }
+                                if (r.isSuccessful) r.body?.string()?.let {
+                                    bukaPlaylist(it, c.kunciPlaylist) }
+                                else null }
                             ?.takeIf { it.contains("#EXTM3U") }
                         val kualitas = master?.let { kualitasDariMaster(it) }
                             ?: emptyList()
@@ -1437,7 +1544,8 @@ object Sumber {
                 val klien = Katalog.http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
                 fun teks(url: String): String =
                     klien.newCall(permintaan(teratas, url))
-                        .execute().use { it.body?.string() ?: "" }
+                        .execute().use { bukaPlaylist(
+                        it.body?.string() ?: "", teratas.kunciPlaylist) }
                 if (teratas.subMenempel) {
                     // Berkas MP4: hangatkan Range awal saja, bukan playlist.
                     klien.newCall(permintaan(teratas, teratas.url, range = true))
@@ -1477,4 +1585,5 @@ object Sumber {
     }
 
 }
+
 

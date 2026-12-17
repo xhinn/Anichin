@@ -199,10 +199,6 @@ internal fun kebijakanGalatPutar(): LoadErrorHandlingPolicy =
         }
     }
 
-/** Sisa di bawah 30 detik dianggap selesai: putar lagi dari awal. */
-internal fun tamat(posisi: Long, durasi: Long): Boolean =
-    durasi > 0 && durasi - posisi < 30_000
-
 private fun Context.cariActivity(): Activity? {
     var c: Context? = this
     while (c is ContextWrapper) { if (c is Activity) return c; c = c.baseContext }
@@ -366,13 +362,15 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // persis). Dulu pemutar memakai HttpURLConnection bawaan:
         // calon lolos validasi OkHttp di HP tetapi gagal dimuat
         // pemutar di semua judul (laporan pengguna 2026-12-17).
-        val pabrik = OkHttpDataSource.Factory(Katalog.http.newBuilder()
-            .addInterceptor(PenambahResolusi).build())
+        val pabrik = OkHttpDataSource.Factory(Katalog.http)
             // Byte segmen ikut terukur meter bersama di atas.
             .setTransferListener(Sumber.meterBandwidth(ctx).transferListener)
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
             .setDefaultRequestProperties(c.headers.ifEmpty { mapOf("Referer" to c.referer) })
+        // Playlist ter-XOR sumber keenam dibuka lapisan DataSource;
+        // calon lain kunci kosong = pabrik apa adanya.
+        val pabrikPlaylist = Sumber.pabrikPlaylist(pabrik, c.kunciPlaylist)
         // DefaultMediaSourceFactory menggabungkan subtitle sampingan ke HLS;
         // HlsMediaSource langsung mengabaikannya (bug sub tidak tampil 1.0.0).
         // Pilihan kualitas tampil sejak awal dari varian master calon
@@ -402,7 +400,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // Tanpa CacheDataSource: playlist HLS ikut ter-cache dan
         // segmen pra-ambil setengah jadi bisa meracuni pemutaran
         // berikutnya (stuck memuat semua judul 2026-12-17).
-        player.setMediaSource(DefaultMediaSourceFactory(pabrik)
+        player.setMediaSource(DefaultMediaSourceFactory(pabrikPlaylist)
             .setLoadErrorHandlingPolicy(kebijakanGalatPutar())
             .createMediaSource(item), posisiAwal)
         player.prepare()
@@ -410,11 +408,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         bingkai = false
     }
 
-    // lompatKeluarga: macet/error wajib lompat ke keluarga gudang
-    // lain (vidtube+megaplay satu keluarga), bukan tetangga
-    // antrean berikutnya. Pilihan manual penonton tidak dilompatkan.
-    fun gantiCalon(berikutnya: Int, blacklist: Boolean = true,
-                   lompatKeluarga: Boolean = blacklist) {
+    fun gantiCalon(berikutnya: Int, blacklist: Boolean = true) {
         if (blacklist) calon.getOrNull(indeks)?.let { c ->
             runCatching { java.net.URI(c.url).host }.getOrNull()
                 ?.let { hostMati = hostMati + it
@@ -430,13 +424,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // mengganti ke tetangga sekeluarga mengulang macet yang sama
         // (susunan sumber, perintah pengguna 2026-12-17).
         val penyediaGagal = calon.getOrNull(indeks)?.penyedia
-        // Beda KELUARGA gudang, bukan sekadar beda nama penyedia:
-        // vidtube macet tidak boleh pindah ke megaplay (gudang
-        // sama) selama ada keluarga lain bersub selaras; megaplay
-        // hanya jalan terakhir bila keluarga lain tidak ada.
-        val bedaPenyedia = if (lompatKeluarga && berikutnya < calon.size)
-            Sumber.indeksBedaKeluarga(calon, berikutnya, penyediaGagal) {
-                kualitasPilih == 0 || Kualitas.punya(it, kualitasPilih) }
+        val bedaPenyedia = if (blacklist && berikutnya < calon.size)
+            (berikutnya until calon.size).firstOrNull {
+                !calon[it].dub && calon[it].penyedia != penyediaGagal &&
+                (kualitasPilih == 0 || Kualitas.punya(calon[it], kualitasPilih)) }
             else null
         val tujuan = bedaPenyedia ?: if (kualitasPilih > 0 && berikutnya < calon.size &&
             !Kualitas.punya(calon[berikutnya], kualitasPilih))
@@ -542,7 +533,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         memuat = true; gagal = false; indeks = 0
         // Posisi tersimpan + durasi katalog tampil seketika, bukan 0:00/0:00.
         posisi = Simpanan.progresJudul(ctx, judul.id)
-            ?.takeIf { it.episode == episode && !tamat(it.posisi, it.durasi) }?.posisi ?: 0L
+            ?.takeIf { it.episode == episode }?.posisi ?: 0L
         durasi = judul.durasiDetik * 1000L
         hostMati = emptySet(); sudahCariUlang = 0; bingkai = false
         kualitasPilih = 0; kualitasAda = emptyList(); kualitasJalan = 0
@@ -575,7 +566,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // paralel di atas dan tidak menahan video, macet ganti
         // jalur otomatis. Berlaku semua judul/episode.
         val awal = Simpanan.progresJudul(ctx, judul.id)
-            ?.takeIf { it.episode == episode && !tamat(it.posisi, it.durasi) }?.posisi ?: 0L
+            ?.takeIf { it.episode == episode }?.posisi ?: 0L
         posisi = awal
         val mulaiLangsung = java.util.concurrent.atomic.AtomicBoolean(false)
         val daftarPenuh = Simpanan.urutSehat(ctx, withTimeoutOrNull(24000) {
@@ -836,7 +827,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (!bingkai && calon.isNotEmpty() && !gagal && !memuat &&
                 player.bufferedPosition <= 0) {
                 macetSejak += 500
-                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true) }
+                if (macetSejak >= 10000) { macetSejak = 0; gantiCalon(indeks + 1, blacklist = false) }
             } else macetSejak = 0
             // Macet di tengah (buffering 10 dtk, posisi tidak maju):
             // ganti jalur otomatis, penonton tidak menunggu host mati.
@@ -847,13 +838,13 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 // Turun kualitas dulu sebelum ganti jalur: cap 480p
                 // pada 3 dtk buffering (Otomatis saja), supaya segmen
                 // kecil sempat tiba di 4G lemah.
-                if (bufferingSejak == 3000L && kualitasPilih == 0 && batasKini > 480) {
+                if (bufferingSejak == 3000L && kualitasPilih == 0) {
                     batasKini = 480
                     pemilih.parameters = pemilih.buildUponParameters()
                         .setMaxVideoSize(854, 480).build()
                 }
                 if (bufferingSejak >= 6000) {
-                    bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true)
+                    bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false)
                 }
             } else bufferingSejak = 0
             // Tenggat total 30 detik tanpa frame pertama: tampilkan
@@ -1138,14 +1129,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         kualitasPilih = kualitasPilih,
         onKualitas = { h ->
             kualitasPilih = h; panel = false
-            if (h == 0) {
-                Kualitas.pilih(player, pemilih, 0)
-                // pilih() membuka batas 1080p: pasang lagi batas awal,
-                // loop progres menaikkannya sesuai buffer.
-                batasKini = 480
-                pemilih.parameters = pemilih.buildUponParameters()
-                    .setMaxVideoSize(854, 480).build()
-            } else {
+            if (h == 0) Kualitas.pilih(player, pemilih, 0)
+            else {
                 // Ember ada di jalur kini: kunci trek saja. Tidak
                 // ada: pindah ke calon sumber yang punya ember itu
                 // (bersih+selaras dulu), posisi dikoreksi geser
@@ -1294,3 +1279,4 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+

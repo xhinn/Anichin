@@ -29,6 +29,11 @@ object Katalog {
     // 2026-12-17): domainnya berputar, alamat wajib dari aturan Pages
     // kunci "kickass" supaya bisa diganti tanpa APK baru.
     @Volatile var basisKickass = "https://kaa.lt"
+    // Sumber mandiri keenam (shikai server Karl/FlixCloud, CDN
+    // fernbucket beda dari semua sumber lama, frame 3 titik 12/12
+    // bersih Frieren/Black Clover/One Piece/Link Click 2026-12-17):
+    // alamat API dari aturan Pages kunci "shikai".
+    @Volatile var basisShikai = "https://api.shikai.biz"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -57,6 +62,7 @@ object Katalog {
                 o.optString("anikage").takeIf { it.startsWith("https://") }?.let { basisAnikage = it }
                 o.optString("anikageProxy").takeIf { it.startsWith("https://") }?.let { basisAnikageProxy = it }
                 o.optString("kickass").takeIf { it.startsWith("https://") }?.let { basisKickass = it.trimEnd('/') }
+                o.optString("shikai").takeIf { it.startsWith("https://") }?.let { basisShikai = it.trimEnd('/') }
             }
         }
         val segar = runCatching {
@@ -131,4 +137,5 @@ object Katalog {
         synchronized(cacheSub) { cacheSub["$id/$episode"]?.second }
             ?.takeIf { it.contains("-->") }
 }
+
 

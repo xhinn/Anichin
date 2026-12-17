@@ -84,6 +84,11 @@ data class Calon(
     // Audio rendition banyak bahasa (sumber kelima): pemutar wajib
     // memilih trek Jepang eksplisit, bawaan bisa bahasa lain.
     val audioJpn: Boolean = false,
+    // Kunci XOR playlist sumber keenam (shikai/FlixCloud): master,
+    // varian, dan playlist audio dikirim base64 ter-XOR kunci ini,
+    // segmen AES-128 biasa. Pemutar membukanya di lapisan DataSource;
+    // kosong = playlist polos seperti sumber lain.
+    val kunciPlaylist: String = "",
 )
 
 fun labelGenre(g: String): String = when (g) {
@@ -101,5 +106,6 @@ fun labelStatus(s: String): String = when (s.uppercase()) {
     "NOT_YET_RELEASED" -> "Belum Tayang"; "CANCELLED" -> "Dibatalkan"
     else -> s.lowercase().replaceFirstChar { it.uppercase() }
 }
+
 
 
