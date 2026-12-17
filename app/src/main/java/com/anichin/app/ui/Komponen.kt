@@ -1,6 +1,5 @@
 package com.anichin.app.ui
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -64,17 +63,17 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132, onKlik: () -
     Column(Modifier.width(lebar.dp).clickable { onKlik() }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-            .clip(RoundedCornerShape(18.dp)).background(KremGelap)
-            .border(1.dp, Garis, RoundedCornerShape(18.dp))) {
+            .clip(RoundedCornerShape(18.dp)).background(KremGelap)) {
             AsyncImage(judul.poster, judul.judul, Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop)
             Box(Modifier.matchParentSize().background(
-                Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color(0xA6000000))))
+                Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000)),
+                    startY = 220f)))
             if (peringkat > 0) Text(peringkat.toString(),
                 color = Putih, fontWeight = FontWeight.ExtraBold,
                 fontSize = 34.sp, modifier = Modifier.align(Alignment.BottomStart)
                     .padding(start = 8.dp, bottom = 2.dp))
-            if (judul.skor > 0) Row(Modifier.align(Alignment.BottomEnd).padding(6.dp)
+            if (judul.skor > 0) Row(Modifier.align(Alignment.TopEnd).padding(6.dp)
                 .clip(RoundedCornerShape(10.dp)).background(Color(0x99000000))
                 .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -90,8 +89,7 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132, onKlik: () -
             judul.tahun.takeIf { it > 0 }?.toString(),
             judul.genre.firstOrNull()?.let { labelGenre(it) },
             judul.episode.takeIf { it > 0 }?.let { "$it ep" }).joinToString(" · ")
-        if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall, color = TintaLembut,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall, color = TintaLembut)
     }
 }
 

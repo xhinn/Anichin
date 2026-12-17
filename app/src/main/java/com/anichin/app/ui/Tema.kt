@@ -70,14 +70,7 @@ fun TemaAnichin(isi: @Composable () -> Unit) {
         background = Krem, onBackground = Tinta,
         surface = Kartu, onSurface = Tinta,
         surfaceVariant = KremGelap, onSurfaceVariant = TintaLembut,
-        outline = Garis, outlineVariant = Garis,
-        // Dialog, lembar bawah, dan menu netral, tanpa semburat ungu bawaan.
-        surfaceTint = Color.Transparent,
-        surfaceContainerLowest = Kartu, surfaceContainerLow = Kartu,
-        surfaceContainer = Kartu, surfaceContainerHigh = Kartu,
-        surfaceContainerHighest = KremGelap,
-        secondaryContainer = KremGelap, onSecondaryContainer = Tinta,
-        primaryContainer = KremGelap, onPrimaryContainer = Tinta,
+        outline = Garis,
     )
     MaterialTheme(colorScheme = skema, typography = tipografi, shapes = bentuk) {
         Surface(color = Krem, contentColor = Tinta, content = isi)

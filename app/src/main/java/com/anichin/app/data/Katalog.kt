@@ -1,10 +1,9 @@
 package com.anichin.app.data
 
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.CoroutineScope
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -63,8 +62,6 @@ object Katalog {
         })
         .build()
 
-    private val latar = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     /** Katalog dari cache disk (tanpa jaringan); null bila belum ada/rusak. */
     suspend fun dariCache(ctx: Context): List<Judul>? = withContext(Dispatchers.IO) {
         runCatching {
@@ -78,9 +75,10 @@ object Katalog {
         // Batas total 15 dtk per permintaan: tanpa ini respons yang menetes
         // pelan menahan skeleton Beranda sangat lama.
         val cepat = http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
-        // Aturan jarak jauh diambil di latar: katalog tidak ikut menunggunya.
+        // Aturan jarak jauh dan katalog diambil PARALEL, bukan berurutan.
         // Semua kunci alamat 9 sumber dipertahankan.
-        latar.launch {
+        val (segar, _) = coroutineScope {
+            val aturan = async {
                 runCatching {
                     val r = cepat.newCall(Request.Builder().url("$PAGES/aturan.json").build()).execute()
                     r.use {
@@ -99,12 +97,16 @@ object Katalog {
                         }
                     }
                 }
-        }
-        val segar = runCatching {
-            cepat.newCall(Request.Builder().url("$PAGES/katalog.json").build()).execute().use { r ->
-                if (r.isSuccessful) r.body?.string() else null
             }
-        }.getOrNull()
+            val katalogTeks = async {
+                runCatching {
+                    cepat.newCall(Request.Builder().url("$PAGES/katalog.json").build()).execute().use { r ->
+                        if (r.isSuccessful) r.body?.string() else null
+                    }
+                }.getOrNull()
+            }
+            katalogTeks.await() to aturan.await()
+        }
         // Cache hanya ditimpa bila respons benar-benar katalog; respons rusak
         // (HTML portal WiFi, JSON terpotong) jatuh ke cache lama.
         fun urai(teks: String?): List<Judul>? = runCatching {
