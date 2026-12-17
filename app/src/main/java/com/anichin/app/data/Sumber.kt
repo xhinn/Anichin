@@ -586,6 +586,18 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
+            // Cache tautan statis disiapkan server dari pintu cepat
+            // yang sama (2026-12-17): satu GET berkas kecil mengganti
+            // embed+getSources+dekripsi pintu cepat. Paralel dengan
+            // balapan 9 sumber, batas ambil 1,2 dtk di dalam
+            // mentahTautanStatis; gagal/404/basi diam-diam dan
+            // balapan lama jalan utuh sebagai cadangan.
+            val statis = lingkupSumber.async {
+                withTimeoutOrNull(8000) {
+                    mentahTautanStatis(id, episode, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             val anikage = lingkupSumber.async {
                 withTimeoutOrNull(15000) {
                     mentahAnikage(id, episode, judulTeks, donghua, kecualiHost,
@@ -637,7 +649,7 @@ object Sumber {
                         kecualiHost, bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, anikage, kickass, shikai, strmcx, rajadonghua)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, statis, anikage, kickass, shikai, strmcx, rajadonghua)
             val mulaiTugas = System.currentTimeMillis()
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
@@ -645,7 +657,8 @@ object Sumber {
                         .getOrDefault(emptyList())
                     // Ukur kecepatan tiap penyedia di HP ini: dipakai
                     // urutan calon dan penentuan pintu cepat.
-                    catatLatensiHasil(hasilTugas,
+                    catatLatensiHasil(
+                        hasilTugas.filter { it.server != "statis" },
                         System.currentTimeMillis() - mulaiTugas)
                     kanalSumber.trySend(hasilTugas)
                 }
@@ -1187,6 +1200,93 @@ object Sumber {
             penyedia = penyedia, server = "ani", bersih = bersih,
             geserSubMs = geser ?: 0L,
             cadangan = true, selaras = geser != null))
+    }
+
+    /**
+     * Calon dari cache tautan statis: berkas kecil disiapkan server
+     * dari pintu cepat vidtube/megaplay yang sama (terbukti tidak
+     * terkunci IP, segmen diambil IP lain 99-829 ms, 2026-12-17).
+     * Diperlakukan PERSIS calon pintu cepat: penolakan katalog
+     * untuk satu pintu berlaku keduanya, donghua hanya bersih
+     * bila bersihTambahan memuat penyedia/megaplay, bersih hanya
+     * bila trek Inggris ada, selaras hanya bila buktikanSelaras
+     * yang sama lolos, header Referer dari berkas. Umur berkas
+     * >6 jam diabaikan. Gagal/timeout 1,2 dtk/404 = kosong,
+     * balapan 9 sumber jalan utuh. Nama/URL tidak tampil ke UI.
+     */
+    private fun mentahTautanStatis(id: Int, episode: Int,
+                                   donghua: Boolean,
+                                   kecualiHost: Set<String>,
+                                   bersihTambahan: List<String>,
+                                   tolakPenyedia: List<String>): List<Calon> {
+        if ("megaplay" in tolakPenyedia) return emptyList()
+        val klien = Katalog.http.newBuilder()
+            .callTimeout(1200, TimeUnit.MILLISECONDS).build()
+        val teks = runCatching {
+            klien.newCall(Request.Builder()
+                .url("${Katalog.basisTautan}/tautan/$id-$episode.json")
+                .header("User-Agent", UA).build()).execute().use { r ->
+                if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull() ?: return emptyList()
+        val berkas = runCatching { JSONObject(teks) }.getOrNull()
+            ?: return emptyList()
+        if (berkas.optInt("id") != id || berkas.optInt("ep") != episode)
+            return emptyList()
+        val dibuat = berkas.optLong("dibuat")
+        val umur = System.currentTimeMillis() - dibuat
+        if (dibuat <= 0 || umur > 6 * 3600_000L || umur < -600_000L)
+            return emptyList()
+        val arr = berkas.optJSONArray("calon") ?: return emptyList()
+        val mentah = mutableListOf<Calon>()
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            val penyedia = c.optString("penyedia")
+            if (penyedia !in PINTU_CEPAT || penyedia in tolakPenyedia)
+                continue
+            val url = c.optString("url")
+            if (!url.startsWith("https://") || !url.contains(".m3u8"))
+                continue
+            if (runCatching { java.net.URI(url).host }.getOrNull()
+                    in kecualiHost) continue
+            val referer = c.optString("referer")
+                .takeIf { it.startsWith("https://") }
+                ?: if (penyedia == "vidtube") Katalog.basisVidtube + "/"
+                   else Katalog.basisMegaplay + "/"
+            val subs = mutableListOf<SubBerkas>()
+            val trek = c.optJSONArray("tracks")
+            if (trek != null) for (j in 0 until trek.length()) {
+                val t = trek.optJSONObject(j) ?: continue
+                val berkasSub = t.optString("file")
+                if (berkasSub.isBlank() || !berkasSub.contains(".vtt"))
+                    continue
+                val label = t.optString("label").lowercase()
+                val lang = when {
+                    label.startsWith("english") -> "en"
+                    label.startsWith("indonesia") -> "id"
+                    else -> label.take(2)
+                }
+                subs += SubBerkas(lang, berkasSub)
+            }
+            val bersih = subs.any { it.lang == "en" } &&
+                (!donghua || penyedia in bersihTambahan ||
+                    "megaplay" in bersihTambahan)
+            if (!bersih) continue
+            mentah += Calon(url, referer, "Sub", subs = subs,
+                dub = false, headers = mapOf("Referer" to referer),
+                penyedia = penyedia, server = "statis", bersih = true,
+                cadangan = true, selaras = false)
+        }
+        if (mentah.isEmpty()) return emptyList()
+        // Bukti selaras tiap calon paralel, gerbang yang sama
+        // persis pintu cepat hidup; tanpa bukti selaras=false.
+        val geserSemua = mentah.map { c ->
+            java.util.concurrent.CompletableFuture.supplyAsync {
+                buktikanSelaras(id, episode, c.subs, c.headers) }
+        }.map { runCatching { it.get() }.getOrNull() }
+        return mentah.mapIndexed { i, c ->
+            val geser = geserSemua[i]
+            c.copy(geserSubMs = geser ?: 0L, selaras = geser != null)
+        }
     }
 
     /**

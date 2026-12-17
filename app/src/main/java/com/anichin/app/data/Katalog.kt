@@ -48,6 +48,10 @@ object Katalog {
     // pernah ditampilkan. Alamat dari aturan Pages kunci
     // "rajadonghua".
     @Volatile var basisRajadonghua = "https://rajadonghua.com"
+    // Cache tautan statis pintu cepat disiapkan server
+    // (2026-12-17): alamat bisa diganti lewat aturan Pages
+    // kunci "tautan" bila proyeknya pindah.
+    @Volatile var basisTautan = "https://anichin-tautan.pages.dev"
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -94,6 +98,7 @@ object Katalog {
                             o.optString("shikai").takeIf { v -> v.startsWith("https://") }?.let { v -> basisShikai = v.trimEnd('/') }
                             o.optString("nekowatch").takeIf { v -> v.startsWith("https://") }?.let { v -> basisNekowatch = v.trimEnd('/') }
                             o.optString("rajadonghua").takeIf { v -> v.startsWith("https://") }?.let { v -> basisRajadonghua = v.trimEnd('/') }
+                            o.optString("tautan").takeIf { v -> v.startsWith("https://") }?.let { v -> basisTautan = v.trimEnd('/') }
                         }
                     }
                 }
