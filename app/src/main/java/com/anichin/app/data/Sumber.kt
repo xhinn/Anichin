@@ -598,6 +598,21 @@ object Sumber {
                         bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
+            // Penyiap tautan gabungan platform (2026-12-17):
+            // episode dingin yang belum ada di cache statis
+            // disiapkan server (jawaban di-cache di edge-nya),
+            // format calon sama persis statis dan gerbang HP
+            // yang sama persis. Paralel dengan statis + balapan
+            // 9 sumber, tidak pernah menghalangi: calon bersih+
+            // selaras dari mana pun tiba langsung diputar lewat
+            // kirimPertama. Failover urut daftar aturan Pages,
+            // timeout pendek per platform di mentahPenyiap.
+            val penyiap = lingkupSumber.async {
+                withTimeoutOrNull(9000) {
+                    mentahPenyiap(id, episode, donghua, kecualiHost,
+                        bersihTambahan, tolakPenyedia)
+                } ?: emptyList()
+            }
             val anikage = lingkupSumber.async {
                 withTimeoutOrNull(15000) {
                     mentahAnikage(id, episode, judulTeks, donghua, kecualiHost,
@@ -649,7 +664,7 @@ object Sumber {
                         kecualiHost, bersihTambahan, tolakPenyedia)
                 } ?: emptyList()
             }
-            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, statis, anikage, kickass, shikai, strmcx, rajadonghua)
+            val semuaTugas = listOf(utama, cadangan, megaplay, vidtube, statis, penyiap, anikage, kickass, shikai, strmcx, rajadonghua)
             val mulaiTugas = System.currentTimeMillis()
             semuaTugas.forEach { tugas ->
                 lingkupSumber.async {
@@ -658,7 +673,7 @@ object Sumber {
                     // Ukur kecepatan tiap penyedia di HP ini: dipakai
                     // urutan calon dan penentuan pintu cepat.
                     catatLatensiHasil(
-                        hasilTugas.filter { it.server != "statis" },
+                        hasilTugas.filter { it.server != "statis" && it.server != "penyiap" },
                         System.currentTimeMillis() - mulaiTugas)
                     kanalSumber.trySend(hasilTugas)
                 }
@@ -1206,13 +1221,8 @@ object Sumber {
      * Calon dari cache tautan statis: berkas kecil disiapkan server
      * dari pintu cepat vidtube/megaplay yang sama (terbukti tidak
      * terkunci IP, segmen diambil IP lain 99-829 ms, 2026-12-17).
-     * Diperlakukan PERSIS calon pintu cepat: penolakan katalog
-     * untuk satu pintu berlaku keduanya, donghua hanya bersih
-     * bila bersihTambahan memuat penyedia/megaplay, bersih hanya
-     * bila trek Inggris ada, selaras hanya bila buktikanSelaras
-     * yang sama lolos, header Referer dari berkas. Umur berkas
-     * >6 jam diabaikan. Gagal/timeout 1,2 dtk/404 = kosong,
-     * balapan 9 sumber jalan utuh. Nama/URL tidak tampil ke UI.
+     * Batas ambil 1,2 dtk; gagal/404/basi = kosong, balapan
+     * 9 sumber + penyiap jalan utuh. Gerbang di uraiCalonServer.
      */
     private fun mentahTautanStatis(id: Int, episode: Int,
                                    donghua: Boolean,
@@ -1220,14 +1230,68 @@ object Sumber {
                                    bersihTambahan: List<String>,
                                    tolakPenyedia: List<String>): List<Calon> {
         if ("megaplay" in tolakPenyedia) return emptyList()
+        val teks = ambilJsonServer(
+            "${Katalog.basisTautan}/tautan/$id-$episode.json", 1200)
+            ?: return emptyList()
+        return uraiCalonServer(teks, "statis", id, episode, donghua,
+            kecualiHost, bersihTambahan, tolakPenyedia)
+    }
+
+    /**
+     * Calon dari penyiap tautan gabungan platform (2026-12-17):
+     * GET {basis}/siapkan?id=&ep= per platform berurutan sesuai
+     * daftar aturan Pages (Katalog.daftarPenyiap), timeout pendek
+     * 2,5 dtk per platform supaya platform lambat tidak menunda
+     * (tugas ini sendiri paralel, tidak menghalangi statis/HP).
+     * Platform pertama yang memberi calon bersih dipakai, sisanya
+     * tidak diketuk (hemat kuota gabungan). Format jawaban sama
+     * persis cache statis dan gerbang HP sama persis di
+     * uraiCalonServer: calon server tidak memintas tolakPenyedia,
+     * donghua bersihTambahan, trek Inggris, maupun selaras
+     * sub-audio. Semua gagal = kosong, HP cadangan penuh.
+     */
+    private fun mentahPenyiap(id: Int, episode: Int,
+                              donghua: Boolean,
+                              kecualiHost: Set<String>,
+                              bersihTambahan: List<String>,
+                              tolakPenyedia: List<String>): List<Calon> {
+        if ("megaplay" in tolakPenyedia) return emptyList()
+        for (basis in Katalog.daftarPenyiap) {
+            val teks = ambilJsonServer(
+                "$basis/siapkan?id=$id&ep=$episode", 2500) ?: continue
+            val calon = uraiCalonServer(teks, "penyiap", id, episode,
+                donghua, kecualiHost, bersihTambahan, tolakPenyedia)
+            if (calon.isNotEmpty()) return calon
+        }
+        return emptyList()
+    }
+
+    private fun ambilJsonServer(url: String, batasMs: Long): String? {
         val klien = Katalog.http.newBuilder()
-            .callTimeout(1200, TimeUnit.MILLISECONDS).build()
-        val teks = runCatching {
-            klien.newCall(Request.Builder()
-                .url("${Katalog.basisTautan}/tautan/$id-$episode.json")
+            .callTimeout(batasMs, TimeUnit.MILLISECONDS).build()
+        return runCatching {
+            klien.newCall(Request.Builder().url(url)
                 .header("User-Agent", UA).build()).execute().use { r ->
                 if (r.isSuccessful) r.body?.string() else null }
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull()
+    }
+
+    /**
+     * Urai calon format server (cache statis + penyiap gabungan,
+     * format identik). Diperlakukan PERSIS calon pintu cepat:
+     * penolakan katalog untuk satu pintu berlaku keduanya,
+     * donghua hanya bersih bila bersihTambahan memuat
+     * penyedia/megaplay, bersih hanya bila trek Inggris ada,
+     * selaras hanya bila buktikanSelaras yang sama lolos,
+     * header Referer dari berkas. Umur >6 jam diabaikan.
+     * Nama/URL server tidak tampil ke UI.
+     */
+    private fun uraiCalonServer(teks: String, server: String,
+                                id: Int, episode: Int,
+                                donghua: Boolean,
+                                kecualiHost: Set<String>,
+                                bersihTambahan: List<String>,
+                                tolakPenyedia: List<String>): List<Calon> {
         val berkas = runCatching { JSONObject(teks) }.getOrNull()
             ?: return emptyList()
         if (berkas.optInt("id") != id || berkas.optInt("ep") != episode)
@@ -1273,7 +1337,7 @@ object Sumber {
             if (!bersih) continue
             mentah += Calon(url, referer, "Sub", subs = subs,
                 dub = false, headers = mapOf("Referer" to referer),
-                penyedia = penyedia, server = "statis", bersih = true,
+                penyedia = penyedia, server = server, bersih = true,
                 cadangan = true, selaras = false)
         }
         if (mentah.isEmpty()) return emptyList()

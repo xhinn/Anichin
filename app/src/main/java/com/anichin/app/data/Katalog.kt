@@ -52,6 +52,16 @@ object Katalog {
     // (2026-12-17): alamat bisa diganti lewat aturan Pages
     // kunci "tautan" bila proyeknya pindah.
     @Volatile var basisTautan = "https://anichin-tautan.pages.dev"
+    // Penyiap tautan gabungan platform (2026-12-17): server kecil
+    // menyiapkan calon pintu cepat saat episode dingin (belum ada
+    // di cache statis), jawaban di-cache di edge servernya.
+    // Daftar urut failover dari aturan Pages kunci "penyiap"
+    // (array alamat https); platform baru ditambah/diurutkan/
+    // dimatikan (array kosong) tanpa APK baru. Bawaan di bawah
+    // dipakai bila aturan belum memuat kuncinya. HP tetap
+    // cadangan penuh: penyiap gagal = balapan 9 sumber jalan.
+    @Volatile var daftarPenyiap: List<String> =
+        listOf("https://anichin-penyiap.pages.dev")
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -99,6 +109,17 @@ object Katalog {
                             o.optString("nekowatch").takeIf { v -> v.startsWith("https://") }?.let { v -> basisNekowatch = v.trimEnd('/') }
                             o.optString("rajadonghua").takeIf { v -> v.startsWith("https://") }?.let { v -> basisRajadonghua = v.trimEnd('/') }
                             o.optString("tautan").takeIf { v -> v.startsWith("https://") }?.let { v -> basisTautan = v.trimEnd('/') }
+                            // Daftar penyiap gabungan: array alamat
+                            // https berurutan (failover), atau satu
+                            // string. Array kosong = penyiap mati.
+                            when (val p = o.opt("penyiap")) {
+                                is org.json.JSONArray -> daftarPenyiap =
+                                    List(p.length()) { p.optString(it) }
+                                        .filter { it.startsWith("https://") }
+                                        .map { it.trimEnd('/') }
+                                is String -> if (p.startsWith("https://"))
+                                    daftarPenyiap = listOf(p.trimEnd('/'))
+                            }
                         }
                     }
                 }
