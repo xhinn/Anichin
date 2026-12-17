@@ -535,7 +535,9 @@ object Sumber {
         // calon teratas (batas 3 dtk) sebelum dipakai. Lolos =
         // langsung putar tanpa balapan 9 sumber; gagal/basi =
         // dibuang lalu balapan segar di bawah, tidak dikunci.
-        if (!paksaSegar && !tungguSemua && kecualiHost.isEmpty()) {
+        // HANYA SERVER: calon persisten lama (ambang langsung)
+        // tidak dipakai; pencarian selalu lewat server penyiap.
+        if (false && !paksaSegar && !tungguSemua && kecualiHost.isEmpty()) {
             val tersimpan = bacaPersisten(kunciCache)
             if (tersimpan.isNotEmpty()) {
                 val terbukti = validasi(tersimpan.first(), batasDetik = 3)
@@ -561,6 +563,8 @@ object Sumber {
         val lingkupSumber = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val mentah = try {
             val utama = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 // Judul belum ter-cache di sumber bisa 20 dtk (Your Name
                 // 2026-12-16: jawaban kosong sesudah 20,5 dtk); batas
                 // pendek membunuhnya jadi gagal total. Pra-ambil di
@@ -570,6 +574,8 @@ object Sumber {
                 } ?: emptyList()
             }
             val cadangan = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahCadangan(id, episode, cadanganId, cadanganRute, kecualiHost,
                         tolakPenyedia, cadanganEpisode)
@@ -578,6 +584,8 @@ object Sumber {
             // Pintu cepat ketiga dicari paralel juga: 2 permintaan kecil,
             // melewati API utama yang bisa lambat/gagal (2026-12-16).
             val megaplay = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahPintuCepat(Katalog.basisMegaplay, "megaplay",
                         id, episode, judulTeks, donghua, kecualiHost,
@@ -589,6 +597,8 @@ object Sumber {
             // vs 245 ms (2026-12-17). Gudang sama, host beda:
             // cadangan bila pintu megaplay lambat/mati.
             val vidtube = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahPintuCepat(Katalog.basisVidtube, "vidtube",
                         id, episode, judulTeks, donghua, kecualiHost,
@@ -613,6 +623,8 @@ object Sumber {
                 } ?: emptyList()
             }
             val anikage = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahAnikage(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
@@ -621,6 +633,8 @@ object Sumber {
             // Sumber mandiri kelima dicari paralel juga: CDN sendiri,
             // tidak ikut tumbang bersama keluarga pintu cepat.
             val kickass = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahKickass(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
@@ -630,6 +644,8 @@ object Sumber {
             // FlixCloud/fernbucket, tidak ikut tumbang bersama
             // keluarga pintu cepat maupun krussdomi.
             val shikai = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahShikai(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
@@ -639,6 +655,8 @@ object Sumber {
             // STRM.CX host *.top, tidak ikut tumbang bersama
             // keluarga pintu cepat, krussdomi, maupun fernbucket.
             val strmcx = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(15000) {
                     mentahStrmcx(id, episode, judulTeks, donghua, kecualiHost,
                         bersihTambahan, tolakPenyedia)
@@ -658,6 +676,8 @@ object Sumber {
             // gudang MP4 sendiri, hanya judul donghua yang katalog
             // tandai bersihTambahan dan hanya episode gratisnya.
             val rajadonghua = lingkupSumber.async {
+                // HANYA SERVER: ambil langsung dimatikan.
+                return@async emptyList<Calon>()
                 withTimeoutOrNull(20000) {
                     mentahRajadonghua(id, episode, judulTeks, donghua,
                         kecualiHost, bersihTambahan, tolakPenyedia)
@@ -1266,14 +1286,22 @@ object Sumber {
                               bersihTambahan: List<String>,
                               tolakPenyedia: List<String>): List<Calon> {
         if ("megaplay" in tolakPenyedia) return emptyList()
-        for (basis in Katalog.daftarPenyiap) {
-            val teks = ambilJsonServer(
-                "$basis/siapkan?id=$id&ep=$episode", 2500) ?: continue
-            val calon = uraiCalonServer(teks, "penyiap", id, episode,
-                donghua, kecualiHost, bersihTambahan, tolakPenyedia)
-            if (calon.isNotEmpty()) return calon
+        // HANYA SERVER (pengguna 2026-12-18): HP tidak ambil
+        // langsung ke sumber mana pun. Semua platform penyiap
+        // ditanya PARALEL, calon digabung beragam penyedia.
+        val tugas = Katalog.daftarPenyiap.map { basis ->
+            java.util.concurrent.CompletableFuture.supplyAsync {
+                val teks = ambilJsonServer(
+                    "$basis/siapkan?id=$id&ep=$episode", 6000)
+                if (teks == null) emptyList()
+                else uraiCalonServer(teks, "penyiap", id, episode,
+                    donghua, kecualiHost, bersihTambahan,
+                    tolakPenyedia)
+            }
         }
-        return emptyList()
+        return tugas.flatMap {
+            runCatching { it.get() }.getOrDefault(emptyList())
+        }.distinctBy { it.url }
     }
 
     private fun ambilJsonServer(url: String, batasMs: Long): String? {
