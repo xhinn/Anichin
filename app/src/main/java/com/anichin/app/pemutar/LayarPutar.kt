@@ -4,6 +4,16 @@ import androidx.activity.compose.BackHandler
 import com.anichin.app.data.AniList
 
 import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.AudioAttributes
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
@@ -186,6 +196,18 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
             ctx.cariActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
+    // Layar penuh menyembunyikan status bar dan navigasi; usap dari tepi
+    // memunculkannya sebentar. Dikembalikan saat keluar.
+    DisposableEffect(layarPenuh.value) {
+        val jendela = ctx.cariActivity()?.window
+        val bilah = jendela?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (layarPenuh.value) {
+            bilah?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bilah?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { bilah?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
     // Ganti episode = pemutar dan seluruh state baru. Tanpa key, listener,
     // loop progres, dan gantiCalon tetap memegang nomor episode pertama.
     key(judul.id, episode) {
@@ -207,6 +229,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var subId by remember { mutableStateOf<String?>(null) }
     var pilihanSub by remember { mutableStateOf("id") }
     var panel by remember { mutableStateOf(false) }
+    val drafKomentar = remember { mutableStateOf("") }
+    val komentar = ingatKomentar(judul.id, episode)
+    val gulir = rememberScrollState()
     var main by remember { mutableStateOf(false) }
     // Niat putar (bukan hasil buffering): ikon play/pause dan auto-sembunyi
     // tidak berkedip saat video tersendat.
@@ -269,8 +294,13 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 // Simpan 30 dtk ke belakang: geser mundur tidak
                 // mengunduh ulang segmen yang baru diputar.
                 .setBackBuffer(30_000, true).build())
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
     }
+    val siklus = (ctx.cariActivity() as? ComponentActivity)?.lifecycle
 
     fun siapkan(c: Calon, posisiAwal: Long) {
         val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
@@ -348,7 +378,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         player.setMediaSource(DefaultMediaSourceFactory(pabrik)
             .setLoadErrorHandlingPolicy(kebijakanGalatPutar())
             .createMediaSource(item), posisiAwal)
-        player.prepare(); player.playWhenReady = true
+        player.prepare()
+        player.playWhenReady = siklus?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
         bingkai = false
     }
 
@@ -632,6 +663,19 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         }
     }
 
+    // Home / pindah aplikasi: jeda dan simpan posisi.
+    DisposableEffect(player, siklus) {
+        val pengamat = LifecycleEventObserver { _, kejadian ->
+            if (kejadian == Lifecycle.Event.ON_STOP) {
+                player.pause()
+                if (posisi > 0) Simpanan.simpanProgres(ctx,
+                    Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
+            }
+        }
+        siklus?.addObserver(pengamat)
+        onDispose { siklus?.removeObserver(pengamat) }
+    }
+
     DisposableEffect(player) {
         val pendengar = object : Player.Listener {
             override fun onIsPlayingChanged(p: Boolean) { main = p }
@@ -773,7 +817,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     LaunchedEffect(tampil, ingin, ketukan, panel) {
         if (tampil && ingin && !panel) { delay(3500); tampil = false }
     }
-    Column(Modifier.fillMaxSize().background(if (layarPenuh) Color.Black else Krem)) {
+    Column(Modifier.fillMaxSize().background(if (layarPenuh) Color.Black else Krem)
+        .then(if (layarPenuh) Modifier else Modifier.statusBarsPadding())) {
         Box(Modifier.fillMaxWidth()
             .then(if (layarPenuh) Modifier.weight(1f) else Modifier.aspectRatio(16f / 9f))
             .background(Color.Black)) {
@@ -789,7 +834,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 }
-            }, Modifier.fillMaxSize())
+            }, Modifier.fillMaxSize(),
+                // Layar tetap menyala hanya selama video diputar.
+                update = { it.keepScreenOn = ingin && !gagal })
             // Lapisan ketuk: tampil/sembunyi kontrol (tanpa riak).
             Box(Modifier.fillMaxSize().clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -922,7 +969,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 }
             }
         }
-        if (!layarPenuh) Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+        if (!layarPenuh) Column(Modifier.weight(1f).verticalScroll(gulir)
             .padding(horizontal = 20.dp, vertical = 18.dp)) {
             // Judul di kiri, tombol Berikutnya di kanan, tepat di bawah pemutar.
             // Tanpa teks "Episode x dari y".
@@ -1008,8 +1055,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     }
                 }
             }
+            Spacer(Modifier.height(22.dp))
+            BagianKomentar(komentar)
             Spacer(Modifier.height(24.dp))
         }
+        // Kolom tulis menempel di bawah layar, naik bersama keyboard.
+        if (!layarPenuh) KolomKomentar(drafKomentar, onKirim = { teks ->
+            komentar.kirim(teks)
+            // Tunggu tata letak baru, lalu gulir ke komentar terbaru.
+            scope.launch { delay(100); gulir.animateScrollTo(gulir.maxValue) }
+        }, modifier = Modifier.imePadding().navigationBarsPadding())
     }
     if (panel) PanelPengaturan(
         calon = calon, indeks = indeks, subAdaId = subId != null,
