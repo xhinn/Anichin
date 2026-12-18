@@ -220,7 +220,7 @@ private class DataBeranda(
 
 /** URL gambar unggulan resolusi tinggi: TMDB w1280 (tajam di HP, tidak
  *  seberat original), poster MAL versi large, AniList extraLarge. */
-fun gambarUnggulan(url: String): String = when {
+private fun gambarUnggulan(url: String): String = when {
     "image.tmdb.org/t/p/" in url ->
         url.replace(Regex("""/t/p/(original|w\d+)/"""), "/t/p/w1280/")
     "cdn.myanimelist.net" in url && url.endsWith(".jpg") ->
