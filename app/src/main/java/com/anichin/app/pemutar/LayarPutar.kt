@@ -149,12 +149,12 @@ import androidx.compose.ui.layout.ContentScale
  * jaringan: di 4G lambat segmen 1080p menguras buffer dan video
  * macet di tengah (Dragon Ball Super: Beerus ep1 macet 0:29
  * "Sambungan lambat", laporan pengguna 2026-12-17). Tersendat
- * dengan buffer tipis: turun ke 360p dulu, jalur yang sama
+ * dengan buffer tipis: turun ke 480p dulu, jalur yang sama
  * berkesempatan pulih sebelum ganti calon.
  */
 internal fun batasOtomatis(bufferDepanMs: Long, estimasiBps: Long,
                            tersendat: Boolean): Int = when {
-    tersendat && bufferDepanMs < 3_000 -> 360
+    tersendat && bufferDepanMs < 3_000 -> 480
     bufferDepanMs >= 20_000 && estimasiBps >= 6_000_000 -> 1080
     bufferDepanMs >= 12_000 && estimasiBps >= 3_000_000 -> 720
     else -> 480
@@ -287,7 +287,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var hostMati by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sudahCariUlang by remember { mutableIntStateOf(0) }
     var hostSuksesTercatat by remember { mutableStateOf<String?>(null) }
-    // Panel kualitas LEBUR semua sumber: ember 1080/720/480/360
+    // Panel kualitas LEBUR semua sumber: ember 1080/720/480
     // nyata dari semua calon + Otomatis (0). Pilih ember di luar
     // jalur kini = pindah calon sumber yang punya ember itu.
     var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
@@ -855,7 +855,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     val (lebar, tinggi) = when (target) {
                         1080 -> 1920 to 1080
                         720 -> 1280 to 720
-                        360 -> 640 to 360
                         else -> 854 to 480
                     }
                     pemilih.parameters = pemilih.buildUponParameters()
@@ -1307,7 +1306,7 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
         // pilihan kini selalu ada (720p sejak awal, sebelum daftar
         // nyata selesai dimuat).
         JudulPanel("Kualitas")
-        (kualitasAda + kualitasPilih).filter { it > 0 }
+        (kualitasAda + kualitasPilih).filter { it in Kualitas.EMBER }
             .distinct().sortedDescending().forEach { h ->
                 BarisPanel("${h}p", kualitasPilih == h,
                     when (h) { 1080 -> "Full HD"; 720 -> "HD"; else -> null }) { onKualitas(h) }

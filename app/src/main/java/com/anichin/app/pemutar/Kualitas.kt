@@ -10,7 +10,7 @@ import com.anichin.app.data.Calon
 /**
  * Kualitas dilebur dari SEMUA sumber (perintah pengguna
  * 2026-12-17: "Tidak bisa dilebur supaya ada 4 kualitas?").
- * Panel menampilkan ember 1080p/720p/480p/360p yang NYATA ada
+ * Panel menampilkan ember 1080p/720p/480p yang NYATA ada
  * di salah satu calon bersih/selaras episode ini + Otomatis.
  * Ember yang tidak disediakan sumber mana pun tidak ditampilkan
  * (tidak mengarang kualitas). Memilih ember yang tidak ada di
@@ -22,7 +22,7 @@ import com.anichin.app.data.Calon
  */
 @UnstableApi
 object Kualitas {
-    val EMBER = listOf(1080, 720, 480, 360)
+    val EMBER = listOf(1080, 720, 480) // 360p dibuang pengguna 2026-12-18: hanya 3 kualitas
 
     /**
      * Kualitas bawaan SELALU 720p (perintah pengguna 2026-12-17:
@@ -46,7 +46,8 @@ object Kualitas {
         in 900..1080 -> 1080
         in 600..899 -> 720
         in 400..599 -> 480
-        in 300..399 -> 360
+        // <400 (360p) bukan ember: tidak tampil, tidak dipilih;
+        // fallback naik ke ember nyata terdekat di atasnya.
         else -> null
     }
 
