@@ -1,4 +1,4 @@
-package com.anichin.app.ui
+package com.animekit.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,11 +34,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.anichin.app.data.Judul
+import com.animekit.app.data.Judul
 
 /** Avatar/logo A kuning Animekit. */
 @Composable
-fun LogoAnichin(ukuran: Int = 36) {
+fun LogoAnimekit(ukuran: Int = 36) {
     Box(Modifier.size(ukuran.dp).clip(CircleShape).background(Kuning),
         contentAlignment = Alignment.Center) {
         Text("A", color = Hitam, fontWeight = FontWeight.ExtraBold,

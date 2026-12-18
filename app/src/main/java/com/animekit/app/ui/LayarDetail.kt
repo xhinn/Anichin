@@ -1,4 +1,4 @@
-package com.anichin.app.ui
+package com.animekit.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,12 +56,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.anichin.app.data.DebugWaktu // DEBUG-WAKTU
-import com.anichin.app.data.Judul
-import com.anichin.app.data.Simpanan
-import com.anichin.app.data.Sumber
-import com.anichin.app.data.labelGenre
-import com.anichin.app.data.labelStatus
+import com.animekit.app.data.DebugWaktu // DEBUG-WAKTU
+import com.animekit.app.data.Judul
+import com.animekit.app.data.Simpanan
+import com.animekit.app.data.Sumber
+import com.animekit.app.data.labelGenre
+import com.animekit.app.data.labelStatus
 
 private const val PER_RENTANG = 30
 

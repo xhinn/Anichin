@@ -1,8 +1,8 @@
-package com.anichin.app.pemutar
+package com.animekit.app.pemutar
 import androidx.activity.compose.BackHandler
-import com.anichin.app.data.AniList
-import com.anichin.app.data.DebugWaktu // DEBUG-WAKTU
-import com.anichin.app.data.PanelDebugWaktu // DEBUG-WAKTU
+import com.animekit.app.data.AniList
+import com.animekit.app.data.DebugWaktu // DEBUG-WAKTU
+import com.animekit.app.data.PanelDebugWaktu // DEBUG-WAKTU
 
 import android.app.Activity
 import androidx.activity.ComponentActivity
@@ -66,8 +66,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as itemsRow
-import com.anichin.app.ui.Kuning
-import com.anichin.app.ui.Hitam
+import com.animekit.app.ui.Kuning
+import com.animekit.app.ui.Hitam
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -128,20 +128,20 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
-import com.anichin.app.data.Calon
-import com.anichin.app.data.Judul
-import com.anichin.app.data.Katalog
-import com.anichin.app.data.Progres
-import com.anichin.app.data.Simpanan
-import com.anichin.app.data.Sumber
-import com.anichin.app.data.labelGenre
-import com.anichin.app.data.labelStatus
-import com.anichin.app.ui.Kartu
-import com.anichin.app.ui.Krem
-import com.anichin.app.ui.Putih
-import com.anichin.app.ui.Tinta
-import com.anichin.app.ui.TintaLembut
-import com.anichin.app.ui.Vermillion
+import com.animekit.app.data.Calon
+import com.animekit.app.data.Judul
+import com.animekit.app.data.Katalog
+import com.animekit.app.data.Progres
+import com.animekit.app.data.Simpanan
+import com.animekit.app.data.Sumber
+import com.animekit.app.data.labelGenre
+import com.animekit.app.data.labelStatus
+import com.animekit.app.ui.Kartu
+import com.animekit.app.ui.Krem
+import com.animekit.app.ui.Putih
+import com.animekit.app.ui.Tinta
+import com.animekit.app.ui.TintaLembut
+import com.animekit.app.ui.Vermillion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -673,7 +673,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                                     pertama.none { it.url == c.url } }
                                 indeks = 0; memuat = false
                                 DebugWaktu.calonTiba(calon[0].penyedia, calon[0].selaras) // DEBUG-WAKTU
-                                android.util.Log.i("AnichinPutar",
+                                android.util.Log.i("AnimekitPutar",
                                     "calonPertama langsung penyedia=${calon[0].penyedia} " +
                                     "bersih=${calon[0].bersih} selaras=${calon[0].selaras}")
                                 siapkan(calon[0], awal)
@@ -873,7 +873,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                android.util.Log.e("AnichinPutar",
+                android.util.Log.e("AnimekitPutar",
                     "gagal calon=$indeks kode=${error.errorCodeName} " +
                     "penyedia=${calon.getOrNull(indeks)?.penyedia}")
                 // Gagal langsung ganti calon berikutnya, tidak mengulang tautan mati.

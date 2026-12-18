@@ -1,4 +1,4 @@
-package com.anichin.app.data
+package com.animekit.app.data
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

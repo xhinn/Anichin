@@ -1,6 +1,6 @@
-package com.anichin.app.pemutar
+package com.animekit.app.pemutar
 
-import com.anichin.app.data.CachePlaylist
+import com.animekit.app.data.CachePlaylist
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol

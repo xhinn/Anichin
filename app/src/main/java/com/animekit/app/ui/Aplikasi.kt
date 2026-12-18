@@ -1,4 +1,4 @@
-package com.anichin.app.ui
+package com.animekit.app.ui
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -73,12 +73,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.anichin.app.data.Judul
-import com.anichin.app.data.Katalog
-import com.anichin.app.data.Simpanan
-import com.anichin.app.data.Sumber
-import com.anichin.app.data.labelGenre
-import com.anichin.app.pemutar.LayarPutar
+import com.animekit.app.data.Judul
+import com.animekit.app.data.Katalog
+import com.animekit.app.data.Simpanan
+import com.animekit.app.data.Sumber
+import com.animekit.app.data.labelGenre
+import com.animekit.app.pemutar.LayarPutar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -337,7 +337,7 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
 
 @Composable
 private fun HeroAnimekit(unggulan: List<Judul>,
-                         lanjut: List<com.anichin.app.data.Progres>,
+                         lanjut: List<com.animekit.app.data.Progres>,
                          onDetail: (Judul) -> Unit,
                          onPutar: (Judul, Int) -> Unit) {
     if (unggulan.isEmpty()) return

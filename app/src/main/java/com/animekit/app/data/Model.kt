@@ -1,4 +1,4 @@
-package com.anichin.app.data
+package com.animekit.app.data
 
 data class Judul(
     val id: Int,

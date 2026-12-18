@@ -1,4 +1,4 @@
-package com.anichin.app.data
+package com.animekit.app.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers

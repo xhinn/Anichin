@@ -1,4 +1,4 @@
-package com.anichin.app.pemutar
+package com.animekit.app.pemutar
 
 import okhttp3.Interceptor
 import okhttp3.Response

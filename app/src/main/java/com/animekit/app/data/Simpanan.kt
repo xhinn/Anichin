@@ -1,4 +1,4 @@
-package com.anichin.app.data
+package com.animekit.app.data
 
 import android.content.Context
 import org.json.JSONObject
@@ -6,7 +6,7 @@ import org.json.JSONObject
 data class Progres(val id: Int, val episode: Int, val posisi: Long, val durasi: Long, val judul: String, val poster: String)
 
 object Simpanan {
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("anichin", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("animekit", Context.MODE_PRIVATE)
 
     fun favorit(ctx: Context): Set<Int> =
         prefs(ctx).getStringSet("favorit", emptySet())?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()

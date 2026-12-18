@@ -1,4 +1,4 @@
-package com.anichin.app
+package com.animekit.app
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,8 +8,8 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.*
-import com.anichin.app.data.Katalog
-import com.anichin.app.data.Simpanan
+import com.animekit.app.data.Katalog
+import com.animekit.app.data.Simpanan
 import java.util.concurrent.TimeUnit
 
 /** Cek berkala: episode bersub Indonesia baru untuk judul di Daftar Saya. */

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.anichin.app"
+    namespace = "com.animekit.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.anichin.app"
+        applicationId = "com.animekit.app"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

@@ -1,4 +1,4 @@
-package com.anichin.app.ui
+package com.animekit.app.ui
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
@@ -73,10 +73,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.anichin.app.CekEpisode
-import com.anichin.app.data.Judul
-import com.anichin.app.data.Simpanan
-import com.anichin.app.data.labelGenre
+import com.animekit.app.CekEpisode
+import com.animekit.app.data.Judul
+import com.animekit.app.data.Simpanan
+import com.animekit.app.data.labelGenre
 
 // ---------- Cari ----------
 @Composable
@@ -335,7 +335,7 @@ fun LayarAkun(onDaftar: (Int) -> Unit) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 22.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                LogoAnichin(64)
+                LogoAnimekit(64)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Halo, Penonton Animekit!", color = Putih,

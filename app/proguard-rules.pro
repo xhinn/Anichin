@@ -1,4 +1,4 @@
-# Anichin — R8 perkecil APK, aturan keep untuk jalur reflection.
+# Animekit — R8 perkecil APK, aturan keep untuk jalur reflection.
 # JEBAKAN TERBUKTI: R8 membuang kelas HLS Media3 yang dimuat lewat
 # reflection (DefaultMediaSourceFactory) -> aplikasi keluar saat putar.
 # Seluruh Media3 dipertahankan; yang menyusut besar adalah ikon
@@ -12,7 +12,7 @@
 }
 
 # WorkManager membuat Worker lewat reflection dari nama kelas tersimpan.
--keep class com.anichin.app.notifikasi.PemeriksaKabarWorker { *; }
+-keep class com.animekit.app.notifikasi.PemeriksaKabarWorker { *; }
 -keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
 
 # OkHttp/Coil/coroutines membawa consumer rules sendiri; jaga tanda
@@ -24,17 +24,17 @@
 # APK instrumentasi ikut diminify; anotasi errorprone hanya compile-time.
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn org.checkerframework.**
--keep class com.anichin.app.UjiPutarTest { *; }
+-keep class com.animekit.app.UjiPutarTest { *; }
 
 # APK uji diminify terpisah dan merujuk nama kelas aplikasi apa adanya;
 # nama dipertahankan (penyusutan tetap jalan, pengaburan nama dilepas).
--keepnames class com.anichin.app.** { *; }
+-keepnames class com.animekit.app.** { *; }
 -keepnames class kotlin.** { *; }
 -keepnames class kotlinx.** { *; }
 -keepnames class androidx.** { *; }
 
 # Metode yang hanya dipanggil uji instrumentasi jangan dibuang R8.
--keep class com.anichin.app.** { *; }
+-keep class com.animekit.app.** { *; }
 -keep class kotlinx.coroutines.** { *; }
 
 # APK uji instrumentasi merujuk metode stdlib Kotlin yang tidak dipakai

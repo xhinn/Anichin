@@ -1,4 +1,4 @@
-package com.anichin.app.ui
+package com.animekit.app.ui
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,9 +18,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.anichin.app.data.AniList
-import com.anichin.app.data.Judul
-import com.anichin.app.data.Tayang
+import com.animekit.app.data.AniList
+import com.animekit.app.data.Judul
+import com.animekit.app.data.Tayang
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date

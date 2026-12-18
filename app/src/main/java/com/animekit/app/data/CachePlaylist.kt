@@ -1,4 +1,4 @@
-package com.anichin.app.data
+package com.animekit.app.data
 
 /**
  * Cache playlist HLS di memori, berumur singkat dan sekali pakai.

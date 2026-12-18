@@ -1,4 +1,4 @@
-package com.anichin.app.pemutar
+package com.animekit.app.pemutar
 
 /** Satu baris subtitle WebVTT. */
 data class CueSub(val mulaiMs: Long, val selesaiMs: Long, val teks: String)

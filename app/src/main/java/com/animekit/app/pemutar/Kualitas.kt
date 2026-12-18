@@ -1,11 +1,11 @@
-package com.anichin.app.pemutar
+package com.animekit.app.pemutar
 
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import com.anichin.app.data.Calon
+import com.animekit.app.data.Calon
 
 /**
  * Kualitas dilebur dari SEMUA sumber (perintah pengguna

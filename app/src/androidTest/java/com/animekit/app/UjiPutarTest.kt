@@ -1,4 +1,4 @@
-package com.anichin.app
+package com.animekit.app
 
 import android.net.Uri
 import android.util.Log
@@ -13,11 +13,11 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import com.anichin.app.pemutar.Subtitel
-import com.anichin.app.pemutar.Kualitas
-import com.anichin.app.pemutar.ukuranEmber
-import com.anichin.app.pemutar.jedaUlangMs
-import com.anichin.app.pemutar.kebijakanGalatPutar
+import com.animekit.app.pemutar.Subtitel
+import com.animekit.app.pemutar.Kualitas
+import com.animekit.app.pemutar.ukuranEmber
+import com.animekit.app.pemutar.jedaUlangMs
+import com.animekit.app.pemutar.kebijakanGalatPutar
 import okhttp3.Request
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,10 +25,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.anichin.app.data.Katalog
-import com.anichin.app.data.Calon
-import com.anichin.app.data.Sumber
-import com.anichin.app.pemutar.SubOverlay
+import com.animekit.app.data.Katalog
+import com.animekit.app.data.Calon
+import com.animekit.app.data.Sumber
+import com.animekit.app.pemutar.SubOverlay
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

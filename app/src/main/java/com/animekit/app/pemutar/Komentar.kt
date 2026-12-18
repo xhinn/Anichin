@@ -1,4 +1,4 @@
-package com.anichin.app.pemutar
+package com.animekit.app.pemutar
 
 import android.content.Context
 import android.text.format.DateUtils
@@ -34,10 +34,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.anichin.app.ui.Kartu
-import com.anichin.app.ui.Tinta
-import com.anichin.app.ui.TintaLembut
-import com.anichin.app.ui.Vermillion
+import com.animekit.app.ui.Kartu
+import com.animekit.app.ui.Tinta
+import com.animekit.app.ui.TintaLembut
+import com.animekit.app.ui.Vermillion
 import org.json.JSONArray
 import org.json.JSONObject
 

@@ -1,4 +1,4 @@
-package com.anichin.app.ui
+package com.animekit.app.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,7 +57,7 @@ private val bentuk = Shapes(
 )
 
 @Composable
-fun TemaAnichin(isi: @Composable () -> Unit) {
+fun TemaAnimekit(isi: @Composable () -> Unit) {
     Mode.gelap = true
     val skema = darkColorScheme().copy(
         primary = Kuning, onPrimary = Hitam,
