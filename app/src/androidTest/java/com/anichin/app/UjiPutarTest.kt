@@ -29,7 +29,6 @@ import com.anichin.app.data.Katalog
 import com.anichin.app.data.Calon
 import com.anichin.app.data.Sumber
 import com.anichin.app.pemutar.SubOverlay
-import com.anichin.app.pemutar.Kualitas
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
