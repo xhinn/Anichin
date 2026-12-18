@@ -218,14 +218,28 @@ private class DataBeranda(
     val rilisan: List<Judul>, val dicari: List<Judul>,
 )
 
+/** URL gambar unggulan resolusi tinggi: TMDB w1280 (tajam di HP, tidak
+ *  seberat original), poster MAL versi large, AniList extraLarge. */
+private fun gambarUnggulan(url: String): String = when {
+    "image.tmdb.org/t/p/" in url ->
+        url.replace(Regex("""/t/p/(original|w\d+)/"""), "/t/p/w1280/")
+    "cdn.myanimelist.net" in url && url.endsWith(".jpg") ->
+        url.removeSuffix(".jpg") + "l.jpg"
+    "s4.anilist.co" in url -> url.replace("/medium/", "/extraLarge/")
+    else -> url
+}
+
 /** Disusun sekali per katalog (bukan tiap recomposition). */
 private fun susunBeranda(daftar: List<Judul>): DataBeranda {
     val tren = daftar.filter { "tren" in it.baris }
     val donghua = daftar.filter { "donghua" in it.baris }
     val terbaru = daftar.filter { "terbaru" in it.baris }
     val populer = daftar.filter { "populer" in it.baris }
-    val unggulan = tren.ifEmpty { populer }.ifEmpty { daftar }
-        .filter { it.poster.isNotBlank() || it.banner.isNotBlank() }
+    // Unggulan hanya banner resolusi tinggi; poster kecil tidak dipaksa
+    // jadi hero buram. Cadangan poster hanya bila tak ada banner sama sekali.
+    val calonUnggulan = tren.ifEmpty { populer }.ifEmpty { daftar }
+    val unggulan = calonUnggulan.filter { it.banner.isNotBlank() }
+        .ifEmpty { calonUnggulan.filter { it.poster.isNotBlank() } }
         .distinctBy { it.id }.take(8)
     // Hero, Trending, dan Donghua dipakai sekali; baris tema tidak saling
     // menyedot, jadi satu judul boleh muncul di beberapa tema.
@@ -386,7 +400,7 @@ private fun HeroAnimekit(unggulan: List<Judul>,
         HorizontalPager(status, Modifier.fillMaxSize()) { i ->
             val j = unggulan[i]
             Box(Modifier.fillMaxSize().clickable { onDetail(j) }) {
-                Gambar(j.poster.ifBlank { j.banner }, j.judul,
+                Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x59000000), 0.45f to Color.Transparent,
@@ -535,3 +549,4 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         }
     }
 }
+
