@@ -50,6 +50,11 @@ object DebugWaktu {
     @Volatile private var kualitas = 0
     @Volatile private var penyedia = ""
     @Volatile private var selaras = false
+    @Volatile private var playlistPada = 0L
+    @Volatile private var segVideoPada = 0L
+    @Volatile private var segVideoByte = 0L
+    @Volatile private var segAudioPada = 0L
+    @Volatile private var segAudioByte = 0L
     @Volatile private var judulId = 0
     @Volatile private var episode = 0
 
@@ -64,6 +69,8 @@ object DebugWaktu {
         bufferingPada = 0; framePada = 0; siapPada = 0
         siapkanMs = -1; siapkanCache = ""; siapkanServerMs = ""
         jumlahBuffering = 0; kualitas = 0; penyedia = ""
+        playlistPada = 0; segVideoPada = 0; segAudioPada = 0
+        segVideoByte = 0; segAudioByte = 0
         sentuh()
     }
 
@@ -117,6 +124,20 @@ object DebugWaktu {
         siapPada = sekarang(); sentuh()
     }
 
+    /** Muat pertama selesai: playlist / segmen video / audio. */
+    fun muatPertama(jenis: String, byte: Long) {
+        if (!AKTIF) return
+        when (jenis) {
+            "playlist" -> if (playlistPada == 0L) playlistPada = sekarang()
+            "video" -> if (segVideoPada == 0L) {
+                segVideoPada = sekarang(); segVideoByte = byte }
+            "audio" -> if (segAudioPada == 0L) {
+                segAudioPada = sekarang(); segAudioByte = byte }
+            else -> return
+        }
+        sentuh()
+    }
+
     fun kualitasJalan(tinggi: Int) {
         if (!AKTIF || tinggi <= 0 || tinggi == kualitas) return
         kualitas = tinggi; sentuh()
@@ -139,6 +160,9 @@ object DebugWaktu {
             "calon tiba ${rel(calonPada)} $penyedia selaras=$selaras",
             "prepare ${rel(preparePada)}",
             "buffering1 ${rel(bufferingPada)} x$jumlahBuffering",
+            "playlist ${rel(playlistPada)} segV ${rel(segVideoPada)}" +
+                " ${segVideoByte / 1024}KB segA ${rel(segAudioPada)}" +
+                " ${segAudioByte / 1024}KB",
             "frame1 ${rel(framePada)} siap ${rel(siapPada)}",
             "kualitas ${if (kualitas > 0) "${kualitas}p" else "-"} ep$episode",
         )
