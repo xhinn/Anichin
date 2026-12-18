@@ -80,9 +80,9 @@ class UjiPutarTest {
         assertTrue(batasOtomatis(25_000, 8_000_000, false) == 1080)
         assertTrue(batasOtomatis(15_000, 4_000_000, false) == 720)
         assertTrue(batasOtomatis(15_000, 8_000_000, false) == 720)
-        assertTrue(batasOtomatis(1_000, 8_000_000, true) == 360)
+        assertTrue(batasOtomatis(1_000, 8_000_000, true) == 480)
         assertTrue(batasOtomatis(10_000, 8_000_000, true) == 480)
-        Log.i("UjiPutar", "batasOtomatis 480/720/1080/360 sesuai buffer+estimasi")
+        Log.i("UjiPutar", "batasOtomatis 480/720/1080 sesuai buffer+estimasi")
     }
 
     @Test
@@ -215,7 +215,7 @@ class UjiPutarTest {
         // Sumber mandiri kelima (2026-12-17): calon kickass wajib
         // ikut balapan Frieren+Black Clover ep1, bersih, audio jpn,
         // VTT Inggris tidak diteruskan (cue branding haram tampil),
-        // kualitas nyata 1080/720/360 ikut panel lebur, dan jalur
+        // kualitas nyata 1080/720 ikut panel lebur (360 dibuang), dan jalur
         // kickass sendiri mengalir sampai frame tampil.
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         runBlocking { Katalog.muat(ctx) }
@@ -227,9 +227,15 @@ class UjiPutarTest {
         for ((id, judul) in listOf(
                 52991 to "Frieren: Beyond Journey's End",
                 34572 to "Black Clover")) {
-            val calon = runBlocking { Sumber.calon(id, 1,
+            var calon = runBlocking { Sumber.calon(id, 1,
                 tolakPenyedia = listOf("icarus"), judulTeks = judul,
                 tungguSemua = true) }
+            if (calon.none { it.penyedia == "kickass" }) {
+                Thread.sleep(8000)
+                calon = runBlocking { Sumber.calon(id, 1, paksaSegar = true,
+                    tolakPenyedia = listOf("icarus"), judulTeks = judul,
+                    tungguSemua = true) }
+            }
             Log.i("UjiPutar", "kickass id=$id penyedia=${calon.map { it.penyedia }} " +
                 "selaras=${calon.map { it.selaras }}")
             val kick = calon.firstOrNull { it.penyedia == "kickass" }
@@ -241,9 +247,9 @@ class UjiPutarTest {
             val lengkap = runBlocking { Sumber.lengkapiKualitas(listOf(kick)) }
             Log.i("UjiPutar", "kickass id=$id kualitas=${lengkap[0].kualitas} " +
                 "selaras=${kick.selaras} geser=${kick.geserSubMs}")
-            assertTrue("kualitas kickass bukan 1080/720/360 id=$id " +
+            assertTrue("kualitas kickass bukan 1080/720 id=$id " +
                 "${lengkap[0].kualitas}",
-                lengkap[0].kualitas.containsAll(listOf(1080, 720, 360)))
+                lengkap[0].kualitas.containsAll(listOf(1080, 720)))
         }
         // Jalur kickass sendiri: tolak semua penyedia lain, frame
         // Frieren+Black Clover ep1 wajib tampil dari CDN kelima.
@@ -496,7 +502,7 @@ class UjiPutarTest {
                 assertTrue("kualitas aktif tidak diketahui id=$id", jalan > 0)
                 assertTrue("kualitas aktif bukan varian sumber id=$id",
                     jalan in ada)
-                // Lebur semua sumber: panel ember 1080/720/480/360
+                // Lebur semua sumber: panel ember 1080/720/480
                 // nyata dari semua calon (probe master antrean dulu),
                 // tiap ember punya calon sumber yang menyediakannya.
                 val lengkap = runBlocking { Sumber.lengkapiKualitas(calon) }
@@ -504,7 +510,7 @@ class UjiPutarTest {
                 Log.i("UjiPutar", "id=$id kualitasLebur=$lebur " +
                     "perCalon=${lengkap.map { Kualitas.emberCalon(it) }}")
                 assertTrue("lebur kualitas kosong id=$id", lebur.isNotEmpty())
-                assertTrue("ember di luar 1080/720/480/360 id=$id lebur=$lebur",
+                assertTrue("ember di luar 1080/720/480 id=$id lebur=$lebur",
                     lebur.all { it in Kualitas.EMBER })
                 assertTrue("lebur lebih sempit dari jalur kini id=$id",
                     lebur.containsAll(ada))
@@ -521,4 +527,5 @@ class UjiPutarTest {
         assertTrue("tidak ada calon yang mengalir id=$id", berhasil)
     }
 }
+
 
