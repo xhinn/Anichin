@@ -1,4 +1,4 @@
-name: Build Anichin
+name: Build Animekit
 on:
   push:
     branches: [main]
@@ -20,12 +20,12 @@ jobs:
       - name: Siapkan APK
         run: |
           mkdir -p keluaran
-          cp app/build/outputs/apk/debug/app-debug.apk keluaran/Anichin-1.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk keluaran/Animekit-1.0.0.apk
           ls -lh keluaran/
       - uses: actions/upload-artifact@v4
         with:
-          name: Anichin-1.0.0
-          path: keluaran/Anichin-1.0.0.apk
+          name: Animekit
+          path: keluaran/Animekit-1.0.0.apk
           if-no-files-found: error
   uji-putar:
     name: Uji putar emulator
