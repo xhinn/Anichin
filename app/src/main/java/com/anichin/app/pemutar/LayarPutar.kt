@@ -1,4 +1,4 @@
-
+package com.anichin.app.pemutar
 import androidx.activity.compose.BackHandler
 import com.anichin.app.data.AniList
 import com.anichin.app.data.DebugWaktu // DEBUG-WAKTU
