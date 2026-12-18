@@ -505,14 +505,17 @@ object Sumber {
         var pertamaTerkirim = false
         fun kirimPertama(daftar: List<Calon>, paksa: Boolean = false) {
             if (pertamaTerkirim || onPertama == null) return
+            // FAIL-CLOSED (2026-12-18 panel HP: vidtube
+            // selaras=false menang dan diputar): hanya calon
+            // bersih+selaras terbukti yang boleh dikirim ke
+            // pemutar, termasuk jalur cache dan paksa. Tanpa
+            // calon selaras: tidak kirim, tunggu/siapkan ulang.
             val siap = daftar.distinctBy { it.url }
-                .filter { it.bersih || it.subMenempel }
-                .sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
-                    .thenBy { it.subMenempel }
+                .filter { it.bersih && it.selaras && !it.dub }
+                .sortedWith(compareBy<Calon> { it.subMenempel }
                     .thenBy { urutanPintu(it.penyedia) }
                     .thenBy { it.cadangan })
-            if (siap.isNotEmpty() &&
-                (paksa || siap.any { it.bersih && it.selaras && !it.dub })) {
+            if (siap.isNotEmpty()) {
                 pertamaTerkirim = true
                 // Antrean dini beragam per penyedia sesudah calon
                 // pertama: kepala antrean tidak boleh satu keluarga
@@ -543,8 +546,13 @@ object Sumber {
                     // Cache hit wajib kirim dini juga: tanpa ini
                     // pemutar menunggu daftar penuh dan kehilangan
                     // frame pertama cepat pra-ambil Detail.
-                    kirimPertama(it.second, paksa = true)
-                    return@withContext it.second }
+                    val selarasSaja = it.second.filter {
+                        c -> c.bersih && c.selaras && !c.dub }
+                    if (selarasSaja.isNotEmpty()) {
+                        kirimPertama(selarasSaja)
+                        return@withContext selarasSaja }
+                    // Cache tanpa selaras: buang, cari segar.
+                    cacheCalon.remove(kunciCache) }
         }
         // Calon persisten antar-restart: validasi segmen pertama
         // calon teratas (batas 3 dtk) sebelum dipakai. Lolos =
@@ -784,11 +792,12 @@ object Sumber {
         // terbukti frame per judul (overlay mati untuk calon itu).
         // Tanpa keduanya, gagal jujur, jangan putar stream bersub
         // menempel di bawah overlay Indonesia.
-        val unik = semuaUnik.filter { it.bersih || it.subMenempel }
+        // Fail-closed: antrean putar/ganti-jalur hanya selaras.
+        val unik = semuaUnik.filter { it.bersih && it.selaras && !it.dub }
         // Balapan sumber selesai tanpa calon selaras: calon bersih
         // yang ada langsung diputar, validasi segmen tidak menahan
         // frame pertama; gagal di pemutar = ganti jalur otomatis.
-        kirimPertama(unik, paksa = true)
+        kirimPertama(unik)
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
         val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val lolos = try {
