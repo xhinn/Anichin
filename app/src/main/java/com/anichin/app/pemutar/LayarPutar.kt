@@ -107,6 +107,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.SeekParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -428,7 +429,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // (validasi), digabung trek pemutar begitu terbaca. Pilihan
         // manual penonton dipertahankan saat ganti calon/sub.
         kualitasAda = Kualitas.lebur(calon.ifEmpty { listOf(c) })
-        kualitasJalan = 0
+        // Label kualitas dari master sejak prepare (panel HP
+        // 10:59 kualitas '-' padahal siap 810ms): awal maks
+        // 480p, manual pilihan penonton, selain itu ember
+        // nyata terendah calon ini. Trek terpilih memperbarui.
+        kualitasJalan = when {
+            kualitasManual && kualitasPilih > 0 -> kualitasPilih
+            480 in kualitasAda -> 480
+            else -> kualitasAda.minOrNull() ?: 480
+        }
+        DebugWaktu.kualitasJalan(kualitasJalan) // DEBUG-WAKTU
         pemilih.parameters = pemilih.buildUponParameters()
             // Calon audio banyak bahasa: kunci trek Jepang eksplisit,
             // bawaan pemutar bisa memilih bahasa lain. Calon lain
@@ -459,6 +469,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // Tanpa CacheDataSource: playlist HLS ikut ter-cache dan
         // segmen pra-ambil setengah jadi bisa meracuni pemutaran
         // berikutnya (stuck memuat semua judul 2026-12-17).
+        // Resume/seek ke keyframe terdekat: posisi resume di
+        // tengah GOP membuat frame hitam sampai IDR berikut
+        // (Death Note ep1 resume 1:33 siap 810ms frame '-',
+        // segV 331KB). Snap ke awal segmen berisi posisi.
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         player.setMediaSource(DefaultMediaSourceFactory(pabrikPlaylist)
             .setLoadErrorHandlingPolicy(kebijakanGalatPutar())
             .createMediaSource(item), posisiAwal)
@@ -1422,5 +1437,6 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
