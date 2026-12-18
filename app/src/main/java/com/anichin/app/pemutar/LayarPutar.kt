@@ -114,6 +114,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener // DEBUG-WAKTU
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -327,7 +328,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // bangkit dengan buffer terlalu tipis di jaringan yang
             // baru terbukti lambat hanya menjadwalkan macet berikut.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 60_000, 250, 1_000)
+                .setBufferDurationsMs(30_000, 60_000, 120, 600)
                 // Utamakan durasi buffer daripada ukuran byte: di 4G
                 // naik-turun kualitas varian berubah, target waktu
                 // buffer tetap tercapai (fitur Media3 terbuka).
@@ -339,7 +340,29 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .build()
+            .build().also { p -> // DEBUG-WAKTU rincian muat pertama
+                p.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onLoadCompleted(
+                        eventTime: AnalyticsListener.EventTime,
+                        loadEventInfo: androidx.media3.exoplayer.source
+                            .LoadEventInfo,
+                        mediaLoadData: androidx.media3.exoplayer.source
+                            .MediaLoadData,
+                    ) {
+                        val jenis = when {
+                            mediaLoadData.dataType == C.DATA_TYPE_MANIFEST ->
+                                "playlist"
+                            mediaLoadData.trackType == C.TRACK_TYPE_VIDEO ->
+                                "video"
+                            mediaLoadData.trackType == C.TRACK_TYPE_AUDIO ->
+                                "audio"
+                            else -> ""
+                        }
+                        if (jenis.isNotEmpty()) DebugWaktu.muatPertama(
+                            jenis, loadEventInfo.bytesLoaded)
+                    }
+                })
+            }
     }
     val siklus = (ctx.cariActivity() as? ComponentActivity)?.lifecycle
 
