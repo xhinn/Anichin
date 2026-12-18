@@ -95,7 +95,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     Box(Modifier.fillMaxSize().background(Hitam)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(KremGelap)) {
-                Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
+                Gambar(gambarUnggulan(judul.banner.ifBlank { judul.poster }), judul.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x66000000), 0.55f to Color.Transparent, 1f to Hitam)))
@@ -292,3 +292,4 @@ private fun bersihkanSinopsis(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
