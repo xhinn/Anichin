@@ -327,7 +327,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // bangkit dengan buffer terlalu tipis di jaringan yang
             // baru terbukti lambat hanya menjadwalkan macet berikut.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 60_000, 500, 2_500)
+                .setBufferDurationsMs(30_000, 60_000, 250, 1_000)
                 // Utamakan durasi buffer daripada ukuran byte: di 4G
                 // naik-turun kualitas varian berubah, target waktu
                 // buffer tetap tercapai (fitur Media3 terbuka).
@@ -353,14 +353,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 .setMimeType(MimeTypes.TEXT_VTT).setLanguage("id").setLabel("Indonesia")
                 .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
                 .setSelectionFlags(if (pilihanSub == "id") C.SELECTION_FLAG_DEFAULT else 0).build()
-        }
-        c.subs.firstOrNull { it.lang.startsWith("en") }?.let {
-            subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
-                .setMimeType(MimeTypes.TEXT_VTT).setLanguage("en").setLabel("English")
-                .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
-                .setSelectionFlags(
-                    if (pilihanSub == "en" || (pilihanSub == "id" && subId == null))
-                        C.SELECTION_FLAG_DEFAULT else 0).build()
         }
         if (pilihanSub == "off") subs.clear()
         }
@@ -405,7 +397,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // tanpa preferensi (dub tetap audio bawaannya).
             .setPreferredAudioLanguages(
                 *(if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray<String>()))
-            .setPreferredTextLanguage(if (pilihanSub == "en") "en" else "id")
+            .setPreferredTextLanguage("id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setExceedVideoConstraintsIfNecessary(true)
@@ -1329,7 +1321,6 @@ private fun PanelPengaturan(calon: List<Calon>, indeks: Int, subAdaId: Boolean,
             BarisPanel("Indonesia", pilihanSub == "id" && subAdaId) { onSub("id") }
             if (!subAdaId) Text("Indonesia belum tersedia untuk episode ini",
                 color = Color(0xFFAAAAAA), fontSize = 11.sp)
-            BarisPanel("English", pilihanSub == "en" || (pilihanSub == "id" && !subAdaId)) { onSub("en") }
         }
         // Audio Sub/Dub ada di menu ini (seperti aplikasi streaming lain),
         // hanya tampil bila episode punya keduanya.
