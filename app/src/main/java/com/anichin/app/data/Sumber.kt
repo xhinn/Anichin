@@ -2496,18 +2496,12 @@ object Sumber {
                     .firstOrNull()?.second
                 val urlVarian = if (varian == null) teratas.url else gabung(teratas.url, varian)
                 val daftar = if (urlVarian == teratas.url) master else teks(urlVarian)
-                val segmen = daftar.lines().map { it.trim() }
-                    .filter { it.isNotBlank() && !it.startsWith("#") }.take(2)
-                // Hangatkan CDN saja lewat OkHttp. Segmen TIDAK
-                // disimpan ke SimpleCache: playlist/segmen setengah
-                // jadi di cache meracuni pemutaran (stuck semua
-                // judul 2026-12-17); pemutar kini tanpa cache.
-                segmen.forEach {
-                    runCatching {
-                        klien.newCall(permintaan(teratas, gabung(urlVarian, it), range = true))
-                            .execute().use { r -> r.body?.bytes() }
-                    }
-                }
+                // Segmen TIDAK dihangatkan ke HP: Range 32KB ke
+                // proksi memaksa server mengambil seluruh grup
+                // segmen dan berebut 4G dengan ketuk Putar
+                // (panel DEBUG 2026-12-18: frame1 4.444 ms).
+                // Segmen pertama dihangatkan di cache server
+                // lewat /hangatkan saat Detail dibuka.
             }
             }
         }
