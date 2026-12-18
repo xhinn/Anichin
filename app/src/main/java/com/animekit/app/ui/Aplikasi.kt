@@ -36,7 +36,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
@@ -108,14 +112,15 @@ private val IkonIntip: ImageVector = ImageVector.Builder(
     }
 }.build()
 
-private data class TabNav(val label: String, val ikon: ImageVector)
+private data class TabNav(val label: String, val ikon: ImageVector, val ikonAktif: ImageVector)
 private val TAB = listOf(
-    TabNav("Beranda", Icons.Outlined.Home),
-    TabNav("Cari", Icons.Outlined.Search),
-    TabNav("Intip", IkonIntip),
-    TabNav("Pustaka", Icons.Outlined.VideoLibrary),
-    TabNav("Akun", Icons.Outlined.AccountCircle),
+    TabNav("Beranda", Icons.Outlined.Home, Icons.Filled.Home),
+    TabNav("Cari", Icons.Outlined.Search, Icons.Filled.Search),
+    TabNav("Intip", IkonIntip, IkonIntip),
+    TabNav("Pustaka", Icons.Outlined.VideoLibrary, Icons.Filled.VideoLibrary),
+    TabNav("Akun", Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle),
 )
+
 
 @Composable
 fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
@@ -197,7 +202,7 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null) { onPilih(i) }.padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(t.ikon, t.label, tint = warna, modifier = Modifier.size(26.dp))
+                    Icon(if (dipilih) t.ikonAktif else t.ikon, t.label, tint = warna, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.height(3.dp))
                     Text(t.label, color = warna, fontSize = 11.sp,
                         fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Normal)
@@ -207,18 +212,60 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
     }
 }
 
+private class DataBeranda(
+    val unggulan: List<Judul>, val tren: List<Judul>, val donghua: List<Judul>,
+    val tema: List<Pair<String, List<Judul>>>, val episodeBaru: List<Judul>,
+    val rilisan: List<Judul>,
+)
+
+/** Disusun sekali per katalog (bukan tiap recomposition). */
+private fun susunBeranda(daftar: List<Judul>): DataBeranda {
+    val tren = daftar.filter { "tren" in it.baris }
+    val donghua = daftar.filter { "donghua" in it.baris }
+    val terbaru = daftar.filter { "terbaru" in it.baris }
+    val populer = daftar.filter { "populer" in it.baris }
+    val unggulan = tren.ifEmpty { populer }.ifEmpty { daftar }
+        .filter { it.poster.isNotBlank() || it.banner.isNotBlank() }
+        .distinctBy { it.id }.take(8)
+    // Hero, Trending, dan Donghua dipakai sekali; baris tema tidak saling
+    // menyedot, jadi satu judul boleh muncul di beberapa tema.
+    val dipakai = mutableSetOf<Int>()
+    unggulan.forEach { dipakai += it.id }
+    fun tandai(sumber: List<Judul>, maks: Int): List<Judul> {
+        val isi = sumber.filter { it.id !in dipakai }.distinctBy { it.id }.take(maks)
+        isi.forEach { dipakai += it.id }
+        return isi
+    }
+    fun tema(sumber: List<Judul>, maks: Int = 12) =
+        sumber.filter { it.id !in dipakai }.distinctBy { it.id }
+            .sortedByDescending { it.skor }.take(maks)
+    fun genre(vararg g: String) = daftar.filter { j -> j.genre.any { it in g } }
+    val barisTren = tandai(tren, 10)
+    val barisDonghua = tandai(donghua, 12)
+    val daftarTema = listOf(
+        "Melampaui Imajinasi" to tema(genre("Sci-Fi", "Supernatural")),
+        "Dunia Sihir yang Tak Tertahankan" to tema(
+            genre("Fantasy").filter { "Sci-Fi" !in it.genre && "Sports" !in it.genre }),
+        "Populer di Animekit" to tema(populer),
+        "Saatnya Maraton" to tema(daftar.filter { it.episode >= 24 }
+            .sortedByDescending { it.episode }.take(40)),
+        "Tak Bisa Menyembunyikan Perasaanku Padamu!" to tema(genre("Romance")),
+        "Masa Sekolah, Kenangan Berharga" to tema(genre("Slice of Life")),
+        "Persaingan Sengit dalam Pertandingan" to tema(genre("Sports")),
+    ).filter { it.second.size >= 4 }
+    val episodeBaru = tema(terbaru)
+    val rilisan = tema(daftar.filter { it.tahun >= 2024 }
+        .sortedByDescending { it.tahun } + populer + daftar)
+    return DataBeranda(unggulan, barisTren, barisDonghua, daftarTema, episodeBaru, rilisan)
+}
+
 @Composable
 private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                          onPutar: (Judul, Int) -> Unit) {
     val ctx = LocalContext.current
     val lanjut = remember { Simpanan.progres(ctx) }
-    val tren = daftar.filter { "tren" in it.baris }
-    val donghua = daftar.filter { "donghua" in it.baris }
-    val terbaru = daftar.filter { "terbaru" in it.baris }
-    val populer = daftar.filter { "populer" in it.baris }
-    val unggulan = (tren.ifEmpty { populer }.ifEmpty { daftar })
-        .filter { it.banner.isNotBlank() || it.poster.isNotBlank() }
-        .distinctBy { it.id }.take(8)
+    val data = remember(daftar) { susunBeranda(daftar) }
+    val unggulan = data.unggulan
     // Pra-ambil tetap: Lanjut teratas + hero, maks 5, di latar.
     LaunchedEffect(Unit) {
         val sasaran = mutableListOf<Sumber.PraSiap>()
@@ -236,30 +283,6 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         unggulan.take(3).forEach { tambah(it, it.episodePertama) }
         Sumber.praAmbilAntre(ctx, sasaran)
     }
-    val terpakai = mutableSetOf<Int>()
-    unggulan.forEach { terpakai += it.id }
-    fun ambil(sumber: List<Judul>, maks: Int = 12): List<Judul> {
-        val isi = sumber.filter { it.id !in terpakai }.distinctBy { it.id }.take(maks)
-        isi.forEach { terpakai += it.id }
-        return isi
-    }
-    fun genre(vararg g: String) = daftar.filter { j -> j.genre.any { it in g } }
-    val barisTren = ambil(tren, 10)
-    val barisDonghua = ambil(donghua)
-    val tema = listOf(
-        "Melampaui Imajinasi" to ambil(genre("Fantasy", "Sci-Fi", "Supernatural")),
-        "Dunia Sihir yang Tak Tertahankan" to ambil(genre("Fantasy")),
-        "Original Animekit: Cerita Unik, Hanya di Sini" to ambil(populer),
-        "Saatnya Maraton" to ambil(daftar.filter { it.episode >= 24 }
-            .sortedByDescending { it.episode }),
-        "Tak Bisa Menyembunyikan Perasaanku Padamu!" to ambil(genre("Romance")),
-        "Masa Sekolah, Kenangan Berharga" to ambil(genre("Slice of Life")),
-        "Persaingan Sengit dalam Pertandingan" to ambil(genre("Sports", "Action")),
-    )
-    val barisEpisode = ambil(terbaru)
-    val barisRilisan = ambil(daftar.filter { it.tahun >= 2024 }
-        .sortedByDescending { it.tahun } + populer + daftar)
-
     LazyColumn(Modifier.fillMaxSize().background(Hitam),
         contentPadding = PaddingValues(bottom = ruangBawah())) {
         item { HeroAnimekit(unggulan, lanjut, onDetail, onPutar) }
@@ -275,7 +298,7 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                                 .clip(RoundedCornerShape(8.dp)).background(KremGelap)
                                 .clickable { onPutar(j, p.episode) }) {
-                                AsyncImage(j.banner.ifBlank { j.poster }, j.judul,
+                                Gambar(j.banner.ifBlank { j.poster }, j.judul,
                                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                                 Box(Modifier.align(Alignment.Center).size(52.dp)
                                     .clip(CircleShape).background(Color(0x99000000)),
@@ -297,7 +320,7 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                                     .clickable { onPutar(j, p.episode) }) {
                                     Text(j.judul, color = Putih, fontSize = 15.sp,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text("Musim 1 Episode ${p.episode}", color = Putih,
+                                    Text(labelEpisode(j.judul, p.episode), color = Putih,
                                         fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                                 Icon(Icons.Filled.Info, "Detail", tint = Putih,
@@ -324,14 +347,11 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                 }
             }
         }
-        baris("Sedang Trending", barisTren, peringkat = true, lebar = 150)
-        baris("Donghua", barisDonghua)
-        tema.forEach { (nama, isi) ->
-            baris(nama, isi,
-                lencana = if (nama.startsWith("Original")) "EKSKLUSIF" else null)
-        }
-        baris("Episode Terbaru", barisEpisode, lencana = "EP BARU")
-        baris("Rilisan Terbaru", barisRilisan, lencana = "BARU")
+        baris("Sedang Trending", data.tren, peringkat = true, lebar = 150)
+        baris("Donghua", data.donghua)
+        data.tema.forEach { (nama, isi) -> baris(nama, isi) }
+        baris("Episode Terbaru", data.episodeBaru, lencana = "EP BARU")
+        baris("Rilisan Terbaru", data.rilisan, lencana = "BARU")
     }
 }
 
@@ -348,11 +368,11 @@ private fun HeroAnimekit(unggulan: List<Judul>,
         delay(6000)
         status.animateScrollToPage((status.settledPage + 1) % unggulan.size)
     }
-    Box(Modifier.fillMaxWidth().height(640.dp).background(Hitam)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(0.68f).background(Hitam)) {
         HorizontalPager(status, Modifier.fillMaxSize()) { i ->
             val j = unggulan[i]
             Box(Modifier.fillMaxSize().clickable { onDetail(j) }) {
-                AsyncImage(j.banner.ifBlank { j.poster }, j.judul,
+                Gambar(j.poster.ifBlank { j.banner }, j.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x59000000), 0.45f to Color.Transparent,
@@ -374,7 +394,8 @@ private fun HeroAnimekit(unggulan: List<Judul>,
             if (kutip.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(kutip, color = Color(0xFFE8E8EA), textAlign = TextAlign.Center,
-                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontSize = 14.sp, lineHeight = 19.sp, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(18.dp))
             val prog = lanjut.firstOrNull { it.id == sekarang.id }
@@ -423,7 +444,7 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         val skala by animateFloatAsState(if (besar) 1.12f else 1f,
             tween(9000), label = "intip")
         Box(Modifier.fillMaxSize()) {
-            AsyncImage(j.banner.ifBlank { j.poster }, j.judul,
+            Gambar(j.banner.ifBlank { j.poster }, j.judul,
                 Modifier.matchParentSize().graphicsLayer {
                     scaleX = skala; scaleY = skala },
                 contentScale = ContentScale.Crop)
@@ -490,7 +511,7 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                             fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     Spacer(Modifier.width(12.dp))
-                    AsyncImage(j.poster, j.judul,
+                    Gambar(j.poster, j.judul,
                         Modifier.width(52.dp).aspectRatio(2f / 3f)
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onDetail(j) },

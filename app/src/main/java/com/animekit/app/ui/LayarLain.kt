@@ -85,6 +85,11 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
     var genre by rememberSaveable { mutableStateOf("Semua") }
     var urut by rememberSaveable { mutableStateOf("Popularitas") }
     var menuUrut by remember { mutableStateOf(false) }
+    var format by rememberSaveable { mutableStateOf("Semua format") }
+    var menuFormat by remember { mutableStateOf(false) }
+    val pilihFormat = listOf("Semua format" to "", "Serial TV" to "TV", "Film" to "MOVIE",
+        "ONA" to "ONA", "OVA" to "OVA", "Spesial" to "SPECIAL")
+    val kodeFormat = pilihFormat.firstOrNull { it.first == format }?.second ?: ""
     val tabGenre = listOf("Semua", "Action", "Romance", "Comedy", "Fantasy",
         "Adventure", "Isekai", "Drama", "Slice of Life", "BL/GL")
     fun cocokGenre(j: Judul): Boolean = when (genre) {
@@ -95,7 +100,8 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
         else -> genre in j.genre
     }
     val hasil = daftar.filter {
-        cocokGenre(it) && (cari.isBlank() || it.judul.contains(cari, true) ||
+        cocokGenre(it) && (kodeFormat.isEmpty() || it.format.equals(kodeFormat, true)) &&
+            (cari.isBlank() || it.judul.contains(cari, true) ||
             it.romaji.contains(cari, true) ||
             it.genre.any { g -> labelGenre(g).contains(cari, true) })
     }.let { l ->
@@ -150,6 +156,20 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
             verticalAlignment = Alignment.CenterVertically) {
             Text("${hasil.size} Hasil", color = Color(0xFFC9C9CE), fontSize = 15.sp,
                 modifier = Modifier.weight(1f))
+            Box {
+                Row(Modifier.clickable { menuFormat = true },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(format, color = Color(0xFFC9C9CE), fontSize = 15.sp)
+                    Text("  ⌄", color = Color(0xFFC9C9CE), fontSize = 15.sp)
+                }
+                DropdownMenu(menuFormat, { menuFormat = false }) {
+                    pilihFormat.forEach { (nama, _) ->
+                        DropdownMenuItem(text = { Text(nama) },
+                            onClick = { format = nama; menuFormat = false })
+                    }
+                }
+            }
+            Spacer(Modifier.width(18.dp))
             Box {
                 Row(Modifier.clickable { menuUrut = true },
                     verticalAlignment = Alignment.CenterVertically) {
@@ -253,7 +273,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, tab: Int, onTab: (Int) -> Unit,
                     items(isi, key = { it.id }) { j ->
                         Row(Modifier.fillMaxWidth().clickable { onDetail(j) },
                             verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(j.poster, j.judul,
+                            Gambar(j.poster, j.judul,
                                 Modifier.width(54.dp).aspectRatio(2f / 3f)
                                     .clip(RoundedCornerShape(6.dp)),
                                 contentScale = ContentScale.Crop)
@@ -280,7 +300,7 @@ private fun KartuMendatar(j: Judul, episode: Int, fraksi: Float,
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(8.dp)).background(KremGelap)
             .clickable { onPutar() }) {
-            AsyncImage(j.banner.ifBlank { j.poster }, j.judul,
+            Gambar(j.banner.ifBlank { j.poster }, j.judul,
                 Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             Box(Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape)
                 .background(Color(0x99000000)), Alignment.Center) {
@@ -297,7 +317,7 @@ private fun KartuMendatar(j: Judul, episode: Int, fraksi: Float,
             Column(Modifier.weight(1f).clickable { onPutar() }) {
                 Text(j.judul, color = Putih, fontSize = 15.sp, maxLines = 2,
                     overflow = TextOverflow.Ellipsis)
-                Text("Musim 1 Episode $episode", color = Putih,
+                Text(labelEpisode(j.judul, episode), color = Putih,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             Icon(Icons.Filled.Info, "Detail", tint = Putih,

@@ -61,6 +61,7 @@ import com.animekit.app.data.Judul
 import com.animekit.app.data.Simpanan
 import com.animekit.app.data.Sumber
 import com.animekit.app.data.labelGenre
+import com.animekit.app.data.labelFormat
 import com.animekit.app.data.labelStatus
 
 private const val PER_RENTANG = 30
@@ -94,7 +95,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
     Box(Modifier.fillMaxSize().background(Hitam)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(KremGelap)) {
-                AsyncImage(judul.banner.ifBlank { judul.poster }, judul.judul,
+                Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x66000000), 0.55f to Color.Transparent, 1f to Hitam)))
@@ -109,7 +110,20 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                // Baris 1: skor + format, tahun, status. Baris 2: chip genre.
+                val infoTeks = androidx.compose.ui.text.buildAnnotatedString {
+                    val f = if (judul.format.isNotBlank()) labelFormat(judul.format) else ""
+                    if (f.isNotBlank()) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(
+                            color = Putih, fontWeight = FontWeight.Medium))
+                        append(f); pop()
+                    }
+                    listOfNotNull(
+                        judul.tahun.takeIf { it > 0 }?.toString(),
+                        judul.status.takeIf { it.isNotBlank() }?.let { labelStatus(it) },
+                    ).forEach { if (length > 0) append("  ·  "); append(it) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (judul.skor > 0) Row(Modifier.clip(RoundedCornerShape(6.dp))
                         .background(Color(0xFF2B2B2E))
@@ -119,16 +133,20 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                             modifier = Modifier.size(15.dp))
                         Text(" %.1f".format(judul.skor), color = Putih, fontSize = 13.sp)
                     }
-                    judul.genre.take(3).forEach { g ->
-                        Text(labelGenre(g), color = Putih, fontSize = 13.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF2B2B2E))
-                                .padding(horizontal = 8.dp, vertical = 5.dp))
+                    if (infoTeks.isNotEmpty()) Text(infoTeks, color = TintaLembut,
+                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                }
+                if (judul.genre.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        judul.genre.take(3).forEach { g ->
+                            Text(labelGenre(g), color = Putih, fontSize = 13.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF2B2B2E))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
                     }
-                    if (judul.tahun > 0) Text(judul.tahun.toString(),
-                        color = TintaLembut, fontSize = 13.sp)
-                    if (judul.status.isNotBlank()) Text(labelStatus(judul.status),
-                        color = TintaLembut, fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth().height(52.dp)
@@ -244,7 +262,7 @@ private fun DaftarEpisode(judul: Judul, aktif: Int, onPutar: (Int) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(150.dp).aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(8.dp)).background(KremGelap)) {
-                    AsyncImage(judul.banner.ifBlank { judul.poster }, judul.judul,
+                    Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
                         Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                     Box(Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape)
                         .background(Color(0x99000000)), Alignment.Center) {
@@ -256,7 +274,7 @@ private fun DaftarEpisode(judul: Judul, aktif: Int, onPutar: (Int) -> Unit) {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Musim 1 Episode $ep", color = Putih,
+                    Text(labelEpisode(judul.judul, ep), color = Putih,
                         fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     if (judul.durasiDetik > 0) Text(
                         "${judul.durasiDetik / 60} menit",

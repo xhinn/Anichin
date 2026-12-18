@@ -101,6 +101,12 @@ fun labelGenre(g: String): String = when (g) {
     else -> g
 }
 
+fun labelFormat(f: String): String = when (f.uppercase()) {
+    "TV" -> "Serial TV"; "TV_SHORT" -> "TV Pendek"; "MOVIE" -> "Film"
+    "ONA" -> "ONA"; "OVA" -> "OVA"; "SPECIAL" -> "Spesial"; "MUSIC" -> "Musik"
+    else -> f.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
+}
+
 fun labelStatus(s: String): String = when (s.uppercase()) {
     "FINISHED" -> "Selesai"; "RELEASING" -> "Sedang Tayang"
     "NOT_YET_RELEASED" -> "Belum Tayang"; "CANCELLED" -> "Dibatalkan"

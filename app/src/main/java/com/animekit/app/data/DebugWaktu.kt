@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
  * di panel debug ini atas permintaan pengguna sendiri.
  */
 object DebugWaktu {
-    const val AKTIF = true
+    const val AKTIF = false
 
     // Naik tiap pencatatan supaya panel Compose menggambar ulang.
     private val versi = mutableIntStateOf(0)

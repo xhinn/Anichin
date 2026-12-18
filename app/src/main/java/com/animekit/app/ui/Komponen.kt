@@ -34,6 +34,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.platform.LocalContext
 import com.animekit.app.data.Judul
 
 /** Avatar/logo A kuning Animekit. */
@@ -50,7 +55,7 @@ fun LogoAnimekit(ukuran: Int = 36) {
 fun JudulBagian(teks: String, modifier: Modifier = Modifier) {
     Text(teks, modifier.padding(horizontal = 16.dp),
         style = MaterialTheme.typography.titleLarge, color = Putih,
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 /** Lencana kuning kecil di pojok poster (EP BARU / BARU / EKSKLUSIF). */
@@ -69,17 +74,17 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132,
         // Sedang Trending: nomor besar berongga di kiri bawah poster.
         Row(Modifier.clickable { onKlik() }, verticalAlignment = Alignment.Bottom) {
             Text(peringkat.toString(),
-                style = TextStyle(color = Color.Transparent, fontSize = 72.sp,
+                style = TextStyle(color = Putih, fontSize = 72.sp,
                     fontWeight = FontWeight.ExtraBold, fontStyle = FontStyle.Italic,
                     drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f)),
                 modifier = Modifier.offset(x = 6.dp, y = 6.dp))
             Column(Modifier.width(lebar.dp)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(8.dp)).background(KremGelap)) {
-                    AsyncImage(judul.poster, judul.judul, Modifier.matchParentSize(),
+                    Gambar(judul.poster, judul.judul, Modifier.matchParentSize(),
                         contentScale = ContentScale.Crop)
                     if (lencana != null) Lencana(lencana,
-                        Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                        Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(judul.judul, color = Putih, fontSize = 14.sp, lineHeight = 18.sp,
@@ -91,10 +96,10 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132,
     Column(Modifier.width(lebar.dp).clickable { onKlik() }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(8.dp)).background(KremGelap)) {
-            AsyncImage(judul.poster, judul.judul, Modifier.matchParentSize(),
+            Gambar(judul.poster, judul.judul, Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop)
             if (lencana != null) Lencana(lencana,
-                Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Spacer(Modifier.height(6.dp))
         Text(judul.judul, color = Putih, fontSize = 14.sp, lineHeight = 18.sp,
@@ -102,7 +107,30 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132,
     }
 }
 
-/** Ruang kosong bawah daftar di atas menu bawah datar. */
+/** Ruang kosong bawah daftar. Scaffold sudah memberi inset menu bawah + navigasi sistem. */
 @Composable
-fun ruangBawah(): Dp =
-    24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+fun ruangBawah(): Dp = 24.dp
+
+/** Gambar dengan crossfade, placeholder, dan latar saat gagal dimuat. */
+@Composable
+fun Gambar(url: String, deskripsi: String?, modifier: Modifier = Modifier,
+           contentScale: ContentScale = ContentScale.Fit) {
+    val ctx = LocalContext.current
+    val permintaan = remember(url) {
+        ImageRequest.Builder(ctx).data(url.ifBlank { null }).crossfade(300).build()
+    }
+    val dasar = ColorPainter(KremGelap)
+    AsyncImage(permintaan, deskripsi, modifier, placeholder = dasar, error = dasar,
+        fallback = dasar, contentScale = contentScale)
+}
+
+val POLA_MUSIM = listOf(
+    Regex("""(?i)season\s*(\d+)"""),
+    Regex("""(?i)(\d+)(?:st|nd|rd|th)\s+season"""),
+)
+
+/** "Musim N Episode M" bila musim terbaca dari judul; selain itu "Episode M". */
+fun labelEpisode(judul: String, ep: Int): String {
+    val musim = POLA_MUSIM.firstNotNullOfOrNull { it.find(judul)?.groupValues?.get(1) }
+    return if (musim != null) "Musim $musim Episode $ep" else "Episode $ep"
+}

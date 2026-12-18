@@ -78,7 +78,7 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Kartu)
                     .clickable { onDetail(j) }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(j.poster, j.judul, Modifier.size(52.dp, 74.dp)
+                    Gambar(j.poster, j.judul, Modifier.size(52.dp, 74.dp)
                         .clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(j.judul, style = MaterialTheme.typography.titleMedium)

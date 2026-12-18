@@ -68,6 +68,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as itemsRow
 import com.animekit.app.ui.Kuning
 import com.animekit.app.ui.Hitam
+import com.animekit.app.ui.labelEpisode
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -135,6 +136,7 @@ import com.animekit.app.data.Progres
 import com.animekit.app.data.Simpanan
 import com.animekit.app.data.Sumber
 import com.animekit.app.data.labelGenre
+import com.animekit.app.data.labelFormat
 import com.animekit.app.data.labelStatus
 import com.animekit.app.ui.Kartu
 import com.animekit.app.ui.Krem
@@ -1233,7 +1235,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 buildList {
                     if (judul.skor > 0) add("★ %.1f".format(judul.skor))
                     if (judul.tahun > 0) add(judul.tahun.toString())
-                    if (judul.format.isNotBlank()) add(judul.format.replace("_", " "))
+                    if (judul.format.isNotBlank()) add(labelFormat(judul.format))
                     if (judul.status.isNotBlank()) add(labelStatus(judul.status))
                     addAll(judul.genre.take(3).map { labelGenre(it) })
                 }
@@ -1528,7 +1530,7 @@ private fun PanelEpisode(judul: Judul, episode: Int, onEpisode: (Int) -> Unit,
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Musim 1 Episode $ep",
+                    Text(labelEpisode(judul.judul, ep),
                         color = if (ep == episode) Kuning else Putih,
                         fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
