@@ -312,7 +312,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             parameters = buildUponParameters()
                 .setPreferredTextLanguage("id")
                 .setMaxVideoSize(854, 480)
-                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedVideoConstraintsIfNecessary(false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
@@ -356,6 +356,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                                 "video"
                             mediaLoadData.trackType == C.TRACK_TYPE_AUDIO ->
                                 "audio"
+                            // Segmen TS muxed (video+audio satu
+                            // berkas): trackType UNKNOWN, dulu tidak
+                            // tercatat segV 0KB di panel HP.
+                            mediaLoadData.dataType == C.DATA_TYPE_MEDIA ->
+                                "video"
                             else -> ""
                         }
                         if (jenis.isNotEmpty()) DebugWaktu.muatPertama(
@@ -367,6 +372,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     val siklus = (ctx.cariActivity() as? ComponentActivity)?.lifecycle
 
     fun siapkan(c: Calon, posisiAwal: Long) {
+        // FAIL-CLOSED: calon selaras=false tidak pernah prepare.
+        if (!c.selaras) {
+            val berikut = calon.withIndex().firstOrNull {
+                it.index > indeks && it.value.selaras && it.value.bersih }
+            if (berikut != null) {
+                indeks = berikut.index
+                siapkan(berikut.value, posisiAwal)
+            } else { gagal = true; memuat = false }
+            return
+        }
         val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
         // Sub Indonesia sudah menempel di video: tanpa konfigurasi sub
         // sampingan sama sekali, apa pun pilihan penonton (sub ganda).
@@ -423,7 +438,12 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             .setPreferredTextLanguage("id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            .setExceedVideoConstraintsIfNecessary(true)
+            // Awal 480 ketat: exceed=true dulu membuat ABR
+            // langsung 720 (panel HP kualitas 720 ep1).
+            // Dilonggarkan di onTracksChanged hanya bila jalur
+            // ini memang tidak punya varian <=480.
+            .setExceedVideoConstraintsIfNecessary(
+                kualitasManual && kualitasPilih > 0)
             // Awal selalu maks 480p (segmen pertama kecil, frame
             // cepat di 4G); manual 1080/720 dibuka onKualitas,
             // bawaan 720p dibuka loop progres sesudah buffer sehat.
@@ -804,6 +824,15 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     .distinct().sortedDescending()
                 kualitasJalan = Kualitas.terpilih(player)
                 DebugWaktu.kualitasJalan(kualitasJalan) // DEBUG-WAKTU
+                // Jalur tanpa varian <=480: longgarkan batas awal
+                // supaya varian terendah nyata tetap bisa tampil.
+                if (!bingkai && !kualitasManual && kualitasJalan == 0 &&
+                    Kualitas.tersedia(player).isNotEmpty() &&
+                    Kualitas.tersedia(player).none { it <= 480 }) {
+                    pemilih.parameters = pemilih.buildUponParameters()
+                        .setExceedVideoConstraintsIfNecessary(true)
+                        .setMaxVideoSize(1280, 720).build()
+                }
                 if (kualitasManual && kualitasPilih > 0) {
                     // Jalur kini tidak punya ember pilihan (bawaan 720p):
                     // pindah sekali ke calon yang punya, kalau tidak ada
