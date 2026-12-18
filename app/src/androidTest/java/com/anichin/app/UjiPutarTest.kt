@@ -14,7 +14,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.anichin.app.pemutar.Subtitel
-import com.anichin.app.pemutar.batasOtomatis
+import com.anichin.app.pemutar.Kualitas
+import com.anichin.app.pemutar.ukuranEmber
 import com.anichin.app.pemutar.jedaUlangMs
 import com.anichin.app.pemutar.kebijakanGalatPutar
 import okhttp3.Request
@@ -72,17 +73,21 @@ class UjiPutarTest {
     }
 
     @Test
-    fun batasOtomatisTidakMengurasBuffer4GLambat() {
-        // Beerus ep1 macet 0:29 (2026-12-17): batas tidak boleh
-        // naik ke 1080p hanya karena posisi melewati 10 detik.
-        assertTrue(batasOtomatis(5_000, 1_200_000, false) == 480)
-        assertTrue(batasOtomatis(25_000, 1_200_000, false) == 480)
-        assertTrue(batasOtomatis(25_000, 8_000_000, false) == 1080)
-        assertTrue(batasOtomatis(15_000, 4_000_000, false) == 720)
-        assertTrue(batasOtomatis(15_000, 8_000_000, false) == 720)
-        assertTrue(batasOtomatis(1_000, 8_000_000, true) == 480)
-        assertTrue(batasOtomatis(10_000, 8_000_000, true) == 480)
-        Log.i("UjiPutar", "batasOtomatis 480/720/1080 sesuai buffer+estimasi")
+    fun kualitasTetap720TidakNaikTurunSendiri() {
+        // Perintah pengguna 2026-12-18 22:40 WITA: "720p tetap,
+        // jangan naik turun sendiri". Bawaan 720p dikunci sejak
+        // prepare, tanpa Otomatis, panel hanya 1080/720/480.
+        assertTrue(Kualitas.BAWAAN == 720)
+        assertTrue(Kualitas.EMBER == listOf(1080, 720, 480))
+        assertTrue(ukuranEmber(720) == (1280 to 720))
+        assertTrue(ukuranEmber(1080) == (1920 to 1080))
+        assertTrue(ukuranEmber(480) == (854 to 480))
+        // Ember terpilih tidak ada: terdekat di bawah dulu, lalu
+        // di atas; label menunjukkan ember nyata itu.
+        assertTrue(Kualitas.terdekat(720, listOf(1080, 480)) == 480)
+        assertTrue(Kualitas.terdekat(720, listOf(1080)) == 1080)
+        assertTrue(Kualitas.terdekat(720, listOf(720, 480)) == 720)
+        Log.i("UjiPutar", "kualitas tetap bawaan 720p, ember 1080/720/480")
     }
 
     @Test
@@ -120,8 +125,8 @@ class UjiPutarTest {
 
         ActivityScenario.launch(MainActivity::class.java).use {
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            assertTrue("Sedang Tren tidak tampil",
-                device.wait(Until.hasObject(By.text("Sedang Tren")), 60000))
+            assertTrue("Sedang Trending tidak tampil",
+                device.wait(Until.hasObject(By.text("Sedang Trending")), 60000))
             // Hero sinematik v3 memenuhi layar: Donghua tepat di bawah
             // Sedang Tren, tetapi baru terkomposisi sesudah digulir.
             var donghuaTampil = device.wait(Until.hasObject(By.text("Donghua")), 5000)
@@ -527,5 +532,6 @@ class UjiPutarTest {
         assertTrue("tidak ada calon yang mengalir id=$id", berhasil)
     }
 }
+
 
 
