@@ -152,22 +152,20 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 
 /**
- * Batas tinggi otomatis (Otomatis saja; pilihan manual penonton
- * tidak disentuh): naik bertahap hanya bila buffer di depan dan
- * estimasi kecepatan sama-sama sehat. Dulu batas 480p diangkat
- * bebas ke 1080p begitu posisi melewati 10 detik tanpa melihat
- * jaringan: di 4G lambat segmen 1080p menguras buffer dan video
- * macet di tengah (Dragon Ball Super: Beerus ep1 macet 0:29
- * "Sambungan lambat", laporan pengguna 2026-12-17). Tersendat
- * dengan buffer tipis: turun ke 480p dulu, jalur yang sama
- * berkesempatan pulih sebelum ganti calon.
+ * Kualitas TETAP (perintah pengguna 2026-12-18 22:40 WITA:
+ * "720p tetap, jangan naik turun sendiri"). Bawaan 720p dikunci
+ * sejak prepare, tanpa Otomatis: tidak mulai 480p lalu naik,
+ * tidak turun 480p saat tersendat lalu naik lagi. Kualitas hanya
+ * berubah bila penonton memilih manual di panel. Tersendat/gagal
+ * ditangani buffer, coba lagi, atau ganti calon bersih+selaras
+ * lain pada ember terpilih yang sama. Ember terpilih tidak ada
+ * di calon mana pun: ember nyata terdekat dipakai dan label
+ * menunjukkan ember itu apa adanya (Kualitas.terdekat).
  */
-internal fun batasOtomatis(bufferDepanMs: Long, estimasiBps: Long,
-                           tersendat: Boolean): Int = when {
-    tersendat && bufferDepanMs < 3_000 -> 480
-    bufferDepanMs >= 20_000 && estimasiBps >= 6_000_000 -> 1080
-    bufferDepanMs >= 12_000 && estimasiBps >= 3_000_000 -> 720
-    else -> 480
+internal fun ukuranEmber(ember: Int): Pair<Int, Int> = when (ember) {
+    1080 -> 1920 to 1080
+    480 -> 854 to 480
+    else -> 1280 to 720
 }
 
 /**
@@ -292,7 +290,6 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     BackHandler(layarPenuh && !panel && panelBawah.isEmpty()) { onKembali() }
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
-    var batasKini by remember { mutableIntStateOf(480) }
     var macetSejak by remember { mutableLongStateOf(0L) }
     var tanpaBingkai by remember { mutableLongStateOf(0L) }
     // Total tanpa frame per episode: TIDAK di-reset saat ganti calon/cari ulang,
@@ -302,37 +299,33 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var sudahCariUlang by remember { mutableIntStateOf(0) }
     var hostSuksesTercatat by remember { mutableStateOf<String?>(null) }
     // Panel kualitas LEBUR semua sumber: ember 1080/720/480
-    // nyata dari semua calon + Otomatis (0). Pilih ember di luar
+    // nyata dari semua calon, tanpa Otomatis. Pilih ember di luar
     // jalur kini = pindah calon sumber yang punya ember itu.
     var kualitasAda by remember { mutableStateOf<List<Int>>(emptyList()) }
     var kualitasJalan by remember { mutableIntStateOf(0) }
-    // Bawaan selalu 720p (tanpa Otomatis).
+    // Bawaan selalu 720p TETAP sejak prepare (tanpa Otomatis,
+    // tanpa naik/turun sendiri). Hanya pilihan manual penonton
+    // di panel yang mengganti ember ini.
     var kualitasPilih by remember { mutableIntStateOf(Kualitas.BAWAAN) }
-    // Pindah calon otomatis demi ember bawaan cukup sekali per episode
+    // Pindah calon demi ember terpilih cukup sekali per episode
     // (cegah bolak-balik bila trek nyata tidak sesuai data probe).
     var sudahPindahKualitas by remember { mutableStateOf(false) }
-    // Frame pertama ringan: mulai maks 480p walau bawaan panel
-    // 720p, naik ke bawaan hanya sesudah buffer+estimasi sehat
-    // (aturan macet Beerus). Pilihan manual penonton langsung
-    // diterapkan dan tidak ditimpa aturan awal ini.
-    var kualitasManual by remember { mutableStateOf(false) }
-    var sudahTerapBawaan by remember { mutableStateOf(false) }
-    // Kunci trek awal setara manual: panel HP Death Note ep1
-    // siap 936ms kualitas 480p tapi frame '-' layar hitam,
-    // pilih kualitas manual langsung tampil. Batas ukuran
-    // saja (tanpa override) tidak memaksa renderer mulai;
-    // override eksplisit 480p sejak trek terbaca yang bekerja.
+    // Kunci trek ember terpilih setara manual sejak trek terbaca:
+    // batas ukuran saja (tanpa override) tidak memaksa renderer
+    // mulai dan ABR bisa memilih varian lain (panel HP Death
+    // Note ep1 siap tapi frame '-' layar hitam, pilih manual
+    // langsung tampil). Override eksplisit yang bekerja.
     var sudahKunciAwal by remember { mutableStateOf(false) }
     var sudahSentakAwal by remember { mutableStateOf(false) }
     val pemilih = remember {
-        // ABR konservatif: naik kualitas butuh buffer sehat 12 dtk,
-        // hanya memakai 70% estimasi kecepatan (sisa untuk naik-turun 4G).
+        // Ember dikunci override (Kualitas.pilih); ABR tidak
+        // menaikkan/menurunkan kualitas sendiri.
         DefaultTrackSelector(ctx,
             AdaptiveTrackSelection.Factory(12_000, 25_000, 25_000, 0.7f)).apply {
             parameters = buildUponParameters()
                 .setPreferredTextLanguage("id")
-                .setMaxVideoSize(854, 480)
-                .setExceedVideoConstraintsIfNecessary(false)
+                .setMaxVideoSize(1280, 720)
+                .setExceedVideoConstraintsIfNecessary(true)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
@@ -448,15 +441,12 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // (validasi), digabung trek pemutar begitu terbaca. Pilihan
         // manual penonton dipertahankan saat ganti calon/sub.
         kualitasAda = Kualitas.lebur(calon.ifEmpty { listOf(c) })
-        // Label kualitas dari master sejak prepare (panel HP
-        // 10:59 kualitas '-' padahal siap 810ms): awal maks
-        // 480p, manual pilihan penonton, selain itu ember
-        // nyata terendah calon ini. Trek terpilih memperbarui.
-        kualitasJalan = when {
-            kualitasManual && kualitasPilih > 0 -> kualitasPilih
-            480 in kualitasAda -> 480
-            else -> kualitasAda.minOrNull() ?: 480
-        }
+        // Label kualitas sejak prepare = ember terpilih (bawaan
+        // 720p), atau ember nyata terdekat calon ini bila ember
+        // terpilih tidak disediakan calon ini. Trek terpilih
+        // memperbarui label apa adanya.
+        kualitasJalan = Kualitas.terdekat(kualitasPilih,
+            Kualitas.emberCalon(c)) ?: kualitasPilih
         DebugWaktu.kualitasJalan(kualitasJalan) // DEBUG-WAKTU
         pemilih.parameters = pemilih.buildUponParameters()
             // Calon audio banyak bahasa: kunci trek Jepang eksplisit,
@@ -467,20 +457,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             .setPreferredTextLanguage("id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-            // Awal 480 ketat: exceed=true dulu membuat ABR
-            // langsung 720 (panel HP kualitas 720 ep1).
-            // Dilonggarkan di onTracksChanged hanya bila jalur
-            // ini memang tidak punya varian <=480.
-            .setExceedVideoConstraintsIfNecessary(
-                kualitasManual && kualitasPilih > 0)
-            // Awal selalu maks 480p (segmen pertama kecil, frame
-            // cepat di 4G); manual 1080/720 dibuka onKualitas,
-            // bawaan 720p dibuka loop progres sesudah buffer sehat.
-            .setMaxVideoSize(
-                if (kualitasManual && kualitasPilih > 0) 1920 else 854,
-                if (kualitasManual && kualitasPilih > 0) 1080 else 480)
+            // Ember terpilih dikunci sejak prepare: batas ukuran
+            // persis ember itu (bawaan 720p, bukan mulai 480p).
+            // exceed=true hanya supaya ember nyata terdekat di
+            // atasnya tetap bisa tampil bila jalur ini tidak
+            // punya ember terpilih sama sekali; override trek di
+            // onTracksChanged mengunci ember persis/terdekat.
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setMaxVideoSize(ukuranEmber(kualitasPilih).first,
+                ukuranEmber(kualitasPilih).second)
             .build()
-        batasKini = if (kualitasManual && kualitasPilih > 0) 1080 else 480
         // Timer macet wajib mulai dari nol untuk calon ini: timer
         // lama membuat calon berikutnya hanya dapat sisa waktu
         // dan semua calon habis bergiliran (audit 2026-12-17).
@@ -639,8 +625,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         durasi = judul.durasiDetik * 1000L
         hostMati = emptySet(); sudahCariUlang = 0; bingkai = false
         kualitasPilih = Kualitas.BAWAAN; kualitasAda = emptyList(); kualitasJalan = 0
-        sudahPindahKualitas = false; kualitasManual = false
-        sudahTerapBawaan = false
+        sudahPindahKualitas = false
         // Sub dan calon dicari paralel: sub ditunggu dulu membuat
         // layar stuck Memuat walau calon sudah siap (Black Clover
         // ep1 2026-12-17). Pilihan awal Indonesia; overlay menyusul.
@@ -858,31 +843,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     .distinct().sortedDescending()
                 kualitasJalan = Kualitas.terpilih(player)
                 DebugWaktu.kualitasJalan(kualitasJalan) // DEBUG-WAKTU
-                // Jalur tanpa varian <=480: longgarkan batas awal
-                // supaya varian terendah nyata tetap bisa tampil.
-                if (!bingkai && !kualitasManual && kualitasJalan == 0 &&
-                    Kualitas.tersedia(player).isNotEmpty() &&
-                    Kualitas.tersedia(player).none { it <= 480 }) {
-                    pemilih.parameters = pemilih.buildUponParameters()
-                        .setExceedVideoConstraintsIfNecessary(true)
-                        .setMaxVideoSize(1280, 720).build()
-                }
-                // Awal bukan manual: kunci override 480p eksplisit
-                // begitu trek terbaca, persis seperti penonton
-                // memilih manual (yang terbukti membuat frame
-                // tampil di HP). Sekali per siapkan, cegah loop
-                // onTracksChanged. Naik 720p tetap loop progres.
-                if (!bingkai && !kualitasManual && !sudahKunciAwal &&
-                    Kualitas.tersedia(player).isNotEmpty()) {
-                    sudahKunciAwal = true
-                    Kualitas.pilih(player, pemilih, 480)
-                }
-                if (kualitasManual && kualitasPilih > 0) {
-                    // Jalur kini tidak punya ember pilihan (bawaan 720p):
-                    // pindah sekali ke calon yang punya, kalau tidak ada
-                    // pakai ember terdekat di jalur ini.
-                    val ada = Kualitas.tersedia(player)
-                    if (ada.isNotEmpty() && kualitasPilih !in ada && !sudahPindahKualitas) {
+                // Kunci ember terpilih (bawaan 720p tetap) begitu
+                // trek terbaca, persis seperti penonton memilih
+                // manual. Jalur kini tidak punya ember terpilih:
+                // pindah sekali ke calon bersih+selaras yang punya
+                // ember itu; tidak ada di calon mana pun = ember
+                // nyata terdekat di jalur ini, label jujur, dan
+                // sesudah itu tidak naik/turun sendiri.
+                val ada = Kualitas.tersedia(player)
+                if (ada.isNotEmpty()) {
+                    if (kualitasPilih !in ada && !sudahPindahKualitas) {
                         sudahPindahKualitas = true
                         val tujuan = Kualitas.calonUntuk(calon, kualitasPilih, indeks)
                         if (tujuan != null && tujuan != indeks) {
@@ -890,7 +860,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                             return
                         }
                     }
-                    Kualitas.pilih(player, pemilih, kualitasPilih)
+                    // Pasang kunci hanya bila belum terkunci atau
+                    // trek terpilih menyimpang dari ember sasaran
+                    // (ABR sempat memilih varian lain): memasang
+                    // parameter yang sama berulang memicu loop
+                    // onTracksChanged.
+                    val sasaran = Kualitas.terdekat(kualitasPilih, ada)
+                    if (!sudahKunciAwal || kualitasJalan != sasaran) {
+                        sudahKunciAwal = true
+                        Kualitas.pilih(player, pemilih, kualitasPilih)
+                    }
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
@@ -940,45 +919,15 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             posisi = player.currentPosition.coerceAtLeast(0)
             // Siap tapi frame tidak render 3 dtk (panel HP siap
             // 936ms frame '-'): sentak sekali setara ganti
-            // manual, kunci ulang 480p + seek posisi kini
-            // (snap keyframe), renderer mulai dari segmen utuh.
-            if (!bingkai && !sudahSentakAwal && !kualitasManual &&
+            // manual, kunci ulang ember terpilih yang sama +
+            // seek posisi kini (snap keyframe), renderer mulai
+            // dari segmen utuh. Kualitas tidak diganti.
+            if (!bingkai && !sudahSentakAwal &&
                 calon.isNotEmpty() && totalTanpaBingkai >= 3000 &&
                 player.playbackState == Player.STATE_READY) {
                 sudahSentakAwal = true
-                Kualitas.pilih(player, pemilih, 480)
-                player.seekTo(posisi)
-            }
-            // Batas otomatis bertahap mengikuti buffer+estimasi
-            // (lihat batasOtomatis): tidak ada lagi angkat bebas ke
-            // 1080p di detik 10 yang menguras buffer 4G lambat.
-            if (bingkai && kualitasPilih == 0) {
-                val target = batasOtomatis(
-                    player.bufferedPosition - posisi,
-                    Sumber.meterBandwidth(ctx).bitrateEstimate,
-                    player.playbackState == Player.STATE_BUFFERING)
-                if (target != batasKini) {
-                    batasKini = target
-                    val (lebar, tinggi) = when (target) {
-                        1080 -> 1920 to 1080
-                        720 -> 1280 to 720
-                        else -> 854 to 480
-                    }
-                    pemilih.parameters = pemilih.buildUponParameters()
-                        .setMaxVideoSize(lebar, tinggi).build()
-                }
-            }
-            // Naik ke bawaan 720p hanya buffer+estimasi sehat
-            // (batasOtomatis >= 720: buffer >=12 dtk dan estimasi
-            // >=3 Mbps); di 4G lemah tetap 480p, tidak macet.
-            if (bingkai && !kualitasManual && !sudahTerapBawaan &&
-                kualitasPilih > 0 &&
-                batasOtomatis(player.bufferedPosition - posisi,
-                    Sumber.meterBandwidth(ctx).bitrateEstimate,
-                    player.playbackState == Player.STATE_BUFFERING) >=
-                    kualitasPilih) {
-                sudahTerapBawaan = true
                 Kualitas.pilih(player, pemilih, kualitasPilih)
+                player.seekTo(posisi)
             }
             kualitasJalan = Kualitas.terpilih(player)
             // DEBUG-WAKTU: panel ikut loop 500ms; onTracksChanged
@@ -1021,14 +970,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 player.playbackState == Player.STATE_BUFFERING &&
                 posisi == posisiTerakhir) {
                 bufferingSejak += 500
-                // Turun kualitas dulu sebelum ganti jalur: cap 480p
-                // pada 3 dtk buffering (Otomatis saja), supaya segmen
-                // kecil sempat tiba di 4G lemah.
-                if (bufferingSejak == 3000L && kualitasPilih == 0 && batasKini > 480) {
-                    batasKini = 480
-                    pemilih.parameters = pemilih.buildUponParameters()
-                        .setMaxVideoSize(854, 480).build()
-                }
+                // Tersendat TIDAK menurunkan kualitas (720p tetap):
+                // buffer/coba lagi di ember yang sama, lalu ganti
+                // calon bersih+selaras lain pada ember yang sama.
                 if (bufferingSejak >= 6000) {
                     bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true)
                 }
@@ -1356,25 +1300,20 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         kualitasAda = kualitasAda, kualitasJalan = kualitasJalan,
         kualitasPilih = kualitasPilih,
         onKualitas = { h ->
-            kualitasPilih = h; kualitasManual = true; panel = false
-            if (h == 0) {
-                Kualitas.pilih(player, pemilih, 0)
-                // pilih() membuka batas 1080p: pasang lagi batas awal,
-                // loop progres menaikkannya sesuai buffer.
-                batasKini = 480
-                pemilih.parameters = pemilih.buildUponParameters()
-                    .setMaxVideoSize(854, 480).build()
-            } else {
-                // Ember ada di jalur kini: kunci trek saja. Tidak
-                // ada: pindah ke calon sumber yang punya ember itu
-                // (bersih+selaras dulu), posisi dikoreksi geser
-                // timeline di gantiCalon, sub tetap pas. Jalur lama
-                // tidak di-blacklist: bukan jalur mati.
-                val tujuan = Kualitas.calonUntuk(calon, h, indeks)
-                if (tujuan == null || tujuan == indeks)
-                    Kualitas.pilih(player, pemilih, h)
-                else gantiCalon(tujuan, blacklist = false)
-            }
+            // Pilihan manual penonton: ember baru dikunci tetap
+            // sampai penonton mengganti lagi. Ember ada di jalur
+            // kini: kunci trek saja. Tidak ada: pindah ke calon
+            // sumber yang punya ember itu (bersih+selaras dulu),
+            // posisi dikoreksi geser timeline di gantiCalon, sub
+            // tetap pas. Jalur lama tidak di-blacklist: bukan
+            // jalur mati. Tidak ada di calon mana pun: ember
+            // nyata terdekat, label jujur (Kualitas.pilih).
+            kualitasPilih = h; panel = false
+            sudahPindahKualitas = false; sudahKunciAwal = false
+            val tujuan = Kualitas.calonUntuk(calon, h, indeks)
+            if (tujuan == null || tujuan == indeks)
+                Kualitas.pilih(player, pemilih, h)
+            else gantiCalon(tujuan, blacklist = false)
         },
         onCalon = { i -> panel = false; gantiCalon(i, blacklist = false) },
         kecepatan = kecepatan,
