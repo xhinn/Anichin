@@ -1,6 +1,5 @@
 package com.anichin.app.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -12,38 +11,39 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Warna mengikuti mode. Dibaca lewat getter agar layar ikut berubah saat mode diganti.
+// Mode dipertahankan untuk kompatibilitas simpanan lama; Animekit
+// selalu hitam pekat (pola final pengguna 2026-12-18).
 object Mode {
     const val SISTEM = 0
     const val TERANG = 1
     const val GELAP = 2
-    var pilihan by mutableIntStateOf(SISTEM)
-    var gelap by mutableStateOf(false)
+    var pilihan by mutableIntStateOf(GELAP)
+    var gelap by mutableStateOf(true)
 }
 
-private fun w(terang: Long, gelap: Long) = Color(if (Mode.gelap) gelap else terang)
-
-// Palet 2026: gelap sedalam OLED, terang bersih, aksen koral-merah hidup.
-val Krem: Color get() = w(0xFFF7F6F4, 0xFF0B0B0D)       // latar
-val KremGelap: Color get() = w(0xFFECEAE6, 0xFF222227)  // isian lembut
-val Kartu: Color get() = w(0xFFFFFFFF, 0xFF16161A)
-val Tinta: Color get() = w(0xFF16151A, 0xFFF4F3F6)
-val TintaLembut: Color get() = w(0xFF6B6975, 0xFF9E9CA8)
-val Vermillion: Color get() = w(0xFFE5361C, 0xFFFF4B33)
-val Garis: Color get() = w(0xFFE6E4E0, 0xFF2A2A31)
-val Putih = Color(0xFFFFFFFF) // selalu putih: di atas merah, poster, dan video
+// Hitam, kuning, putih. Nama lama dipertahankan supaya layar yang
+// tidak dirombak tetap kompilasi; Vermillion kini aksen kuning.
+val Hitam = Color(0xFF0A0A0A)
+val Kuning = Color(0xFFFFD400)
+val Krem: Color get() = Hitam
+val KremGelap: Color get() = Color(0xFF232326)
+val Kartu: Color get() = Color(0xFF161618)
+val Tinta: Color get() = Color(0xFFFFFFFF)
+val TintaLembut: Color get() = Color(0xFFA7A7AD)
+val Vermillion: Color get() = Kuning
+val Garis: Color get() = Color(0xFF2A2A2E)
+val Putih = Color(0xFFFFFFFF)
 
 private val tipografi = Typography(
-    displaySmall = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.8).sp),
+    displaySmall = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp),
     headlineMedium = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.3).sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 25.sp, letterSpacing = (-0.3).sp),
     titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
@@ -51,28 +51,22 @@ private val tipografi = Typography(
 )
 
 private val bentuk = Shapes(
-    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
 @Composable
 fun TemaAnichin(isi: @Composable () -> Unit) {
-    val gelap = when (Mode.pilihan) {
-        Mode.TERANG -> false
-        Mode.GELAP -> true
-        else -> isSystemInDarkTheme()
-    }
-    if (Mode.gelap != gelap) Mode.gelap = gelap
-    val dasar = if (gelap) darkColorScheme() else lightColorScheme()
-    val skema = dasar.copy(
-        primary = Vermillion, onPrimary = Putih,
-        background = Krem, onBackground = Tinta,
-        surface = Kartu, onSurface = Tinta,
+    Mode.gelap = true
+    val skema = darkColorScheme().copy(
+        primary = Kuning, onPrimary = Hitam,
+        background = Hitam, onBackground = Putih,
+        surface = Kartu, onSurface = Putih,
         surfaceVariant = KremGelap, onSurfaceVariant = TintaLembut,
         outline = Garis,
     )
     MaterialTheme(colorScheme = skema, typography = tipografi, shapes = bentuk) {
-        Surface(color = Krem, contentColor = Tinta, content = isi)
+        Surface(color = Hitam, contentColor = Putih, content = isi)
     }
 }

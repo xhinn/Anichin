@@ -12,9 +12,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** Katalog dan aturan Anichin di alamat Pages sendiri, terpisah dari Animekit. */
+/** Katalog dan aturan Animekit di alamat Pages sendiri. */
 object Katalog {
-    const val PAGES = "https://anichin-23w.pages.dev"
+    const val PAGES = "https://animekit-3jw.pages.dev"
     @Volatile var basisSumber = "https://tsukuyomi.tv"
     @Volatile var basisCadangan = "https://anipm.pk"
     // Pintu cepat ketiga (lolos frame+selaras 3/3, 2026-12-16): alamat
@@ -61,7 +61,7 @@ object Katalog {
     // 2026-12-18); aturan live juga Altare saja. Bawaan ini
     // dipakai bila aturan.json gagal diambil di 4G.
     @Volatile var daftarPenyiap: List<String> =
-        listOf("https://anichin.go.altare.global")
+        listOf("https://animekit.go.altare.global")
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -200,5 +200,6 @@ object Katalog {
         synchronized(cacheSub) { cacheSub["$id/$episode"]?.second }
             ?.takeIf { it.contains("-->") }
 }
+
 
 

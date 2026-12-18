@@ -42,6 +42,16 @@ object Simpanan {
 
     fun progresJudul(ctx: Context, id: Int): Progres? = progres(ctx).firstOrNull { it.id == id }
 
+    // Nilai bintang penonton (1-5) per judul, lokal di HP.
+    fun nilai(ctx: Context, id: Int): Int = prefs(ctx).getInt("nilai:$id", 0)
+    fun ubahNilai(ctx: Context, id: Int, bintang: Int) =
+        prefs(ctx).edit().putInt("nilai:$id", bintang.coerceIn(0, 5)).apply()
+    fun semuaNilai(ctx: Context): Map<Int, Int> =
+        prefs(ctx).all.entries.mapNotNull { (k, v) ->
+            if (k.startsWith("nilai:") && v is Int && v > 0)
+                k.removePrefix("nilai:").toIntOrNull()?.let { it to v } else null
+        }.toMap()
+
     fun modeTampilan(ctx: Context): Int = prefs(ctx).getInt("tampilan", 0)
 
     fun ubahModeTampilan(ctx: Context, nilai: Int) =
@@ -127,3 +137,4 @@ object Simpanan {
         return calon.sortedWith(compareBy({ it.dub }, { buruk(it) }))
     }
 }
+
