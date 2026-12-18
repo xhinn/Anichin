@@ -1,4 +1,3 @@
-package com.anichin.app.pemutar
 
 import androidx.activity.compose.BackHandler
 import com.anichin.app.data.AniList
@@ -305,6 +304,13 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     // diterapkan dan tidak ditimpa aturan awal ini.
     var kualitasManual by remember { mutableStateOf(false) }
     var sudahTerapBawaan by remember { mutableStateOf(false) }
+    // Kunci trek awal setara manual: panel HP Death Note ep1
+    // siap 936ms kualitas 480p tapi frame '-' layar hitam,
+    // pilih kualitas manual langsung tampil. Batas ukuran
+    // saja (tanpa override) tidak memaksa renderer mulai;
+    // override eksplisit 480p sejak trek terbaca yang bekerja.
+    var sudahKunciAwal by remember { mutableStateOf(false) }
+    var sudahSentakAwal by remember { mutableStateOf(false) }
     val pemilih = remember {
         // ABR konservatif: naik kualitas butuh buffer sehat 12 dtk,
         // hanya memakai 70% estimasi kecepatan (sisa untuk naik-turun 4G).
@@ -480,7 +486,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         DebugWaktu.prepare() // DEBUG-WAKTU
         player.prepare()
         player.playWhenReady = siklus?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
-        bingkai = false
+        bingkai = false; sudahKunciAwal = false; sudahSentakAwal = false
     }
 
     // lompatKeluarga: macet/error wajib lompat ke keluarga gudang
@@ -848,6 +854,16 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                         .setExceedVideoConstraintsIfNecessary(true)
                         .setMaxVideoSize(1280, 720).build()
                 }
+                // Awal bukan manual: kunci override 480p eksplisit
+                // begitu trek terbaca, persis seperti penonton
+                // memilih manual (yang terbukti membuat frame
+                // tampil di HP). Sekali per siapkan, cegah loop
+                // onTracksChanged. Naik 720p tetap loop progres.
+                if (!bingkai && !kualitasManual && !sudahKunciAwal &&
+                    Kualitas.tersedia(player).isNotEmpty()) {
+                    sudahKunciAwal = true
+                    Kualitas.pilih(player, pemilih, 480)
+                }
                 if (kualitasManual && kualitasPilih > 0) {
                     // Jalur kini tidak punya ember pilihan (bawaan 720p):
                     // pindah sekali ke calon yang punya, kalau tidak ada
@@ -909,6 +925,17 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         while (true) {
             delay(500)
             posisi = player.currentPosition.coerceAtLeast(0)
+            // Siap tapi frame tidak render 3 dtk (panel HP siap
+            // 936ms frame '-'): sentak sekali setara ganti
+            // manual, kunci ulang 480p + seek posisi kini
+            // (snap keyframe), renderer mulai dari segmen utuh.
+            if (!bingkai && !sudahSentakAwal && !kualitasManual &&
+                calon.isNotEmpty() && totalTanpaBingkai >= 3000 &&
+                player.playbackState == Player.STATE_READY) {
+                sudahSentakAwal = true
+                Kualitas.pilih(player, pemilih, 480)
+                player.seekTo(posisi)
+            }
             // Batas otomatis bertahap mengikuti buffer+estimasi
             // (lihat batasOtomatis): tidak ada lagi angkat bebas ke
             // 1080p di detik 10 yang menguras buffer 4G lambat.
@@ -1437,6 +1464,7 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
 
