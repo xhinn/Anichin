@@ -926,6 +926,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 Kualitas.pilih(player, pemilih, kualitasPilih)
             }
             kualitasJalan = Kualitas.terpilih(player)
+            // DEBUG-WAKTU: panel ikut loop 500ms; onTracksChanged
+            // bisa terbit sebelum trek terpilih sehingga label
+            // kualitas macet '-' padahal video jalan (DN ep2).
+            DebugWaktu.kualitasJalan(kualitasJalan)
             val dariTrek = Kualitas.tersedia(player)
             if (dariTrek.isNotEmpty()) kualitasAda =
                 (Kualitas.lebur(calon) + dariTrek)
@@ -1418,4 +1422,5 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
