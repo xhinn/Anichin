@@ -1348,7 +1348,7 @@ object Sumber {
                 Katalog.http.newBuilder()
                     .callTimeout(20, TimeUnit.SECONDS).build()
                     .newCall(Request.Builder()
-                        .url("$basis/hangatkan?daftar=$id:$episode")
+                        .url("$basis/hangatkan?daftar=$id:$episode,$id:${episode + 1}")
                         .header("User-Agent", UA).build())
                     .execute().use { it.body?.string() }
             }
