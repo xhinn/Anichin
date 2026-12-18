@@ -1149,7 +1149,7 @@ object Sumber {
         val tugasEn = java.util.concurrent.CompletableFuture.supplyAsync {
             ambil(en, headers) }
         val isiId = Katalog.isiSubIndonesia(id, episode)
-            ?: ambil("https://anichin-23w.pages.dev/sub/$id/$episode.vtt")
+            ?: ambil("https://animekit-3jw.pages.dev/sub/$id/$episode.vtt")
             ?: return null
         val isiEn = runCatching { tugasEn.get() }.getOrNull() ?: return null
         val cueId = cueMs(isiId); val cueEn = cueMs(isiEn)
@@ -2526,6 +2526,7 @@ object Sumber {
     }
 
 }
+
 
 
 
