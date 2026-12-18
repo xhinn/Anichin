@@ -133,10 +133,17 @@ object Kualitas {
             if (grup.type != C.TRACK_TYPE_VIDEO) continue
             for (i in 0 until grup.length) {
                 if (grup.isTrackSelected(i)) {
-                    grup.getTrackFormat(i).let { f -> ember(f.height, f.width) }?.let { return it }
+                    val f = grup.getTrackFormat(i)
+                    ember(f.height, f.width)?.let { return it }
+                    // Trek terpilih di luar ember (mis. crop/360):
+                    // label ember nyata terdekat di atasnya, jangan
+                    // '-' padahal video sedang jalan.
+                    if (f.height > 0) return EMBER.filter { it >= f.height }
+                        .minOrNull() ?: 1080
                 }
             }
         }
         return 0
     }
 }
+
