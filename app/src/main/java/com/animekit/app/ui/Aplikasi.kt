@@ -215,7 +215,7 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
 private class DataBeranda(
     val unggulan: List<Judul>, val tren: List<Judul>, val donghua: List<Judul>,
     val tema: List<Pair<String, List<Judul>>>, val episodeBaru: List<Judul>,
-    val rilisan: List<Judul>,
+    val rilisan: List<Judul>, val dicari: List<Judul>,
 )
 
 /** Disusun sekali per katalog (bukan tiap recomposition). */
@@ -254,9 +254,22 @@ private fun susunBeranda(daftar: List<Judul>): DataBeranda {
         "Persaingan Sengit dalam Pertandingan" to tema(genre("Sports")),
     ).filter { it.second.size >= 4 }
     val episodeBaru = tema(terbaru)
-    val rilisan = tema(daftar.filter { it.tahun >= 2024 }
-        .sortedByDescending { it.tahun } + populer + daftar)
-    return DataBeranda(unggulan, barisTren, barisDonghua, daftarTema, episodeBaru, rilisan)
+    // Rilisan tahun berjalan, yang terbaru dulu lalu skor tertinggi.
+    val tahunIni = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val rilisan = daftar.filter { it.tahun == tahunIni && it.id !in dipakai }
+        .distinctBy { it.id }
+        .sortedWith(compareByDescending<Judul> { it.tahun }.thenByDescending { it.skor })
+        .take(12)
+    // Paling Banyak Dicari: pakai baris "dicari" dari katalog bila ada; kalau
+    // belum ada, urutan popularitas yang sama dengan menu Cari. Tidak mengulang
+    // judul yang sudah tampil di "Populer" dan "Rilisan".
+    val sudahTampil = (rilisan + tema(populer)).map { it.id }.toSet()
+    val dicari = (daftar.filter { "dicari" in it.baris } +
+        daftar.sortedByDescending { it.skor * 1000 + it.episode })
+        .filter { it.id !in dipakai && it.id !in sudahTampil }
+        .distinctBy { it.id }.take(12)
+    return DataBeranda(unggulan, barisTren, barisDonghua, daftarTema, episodeBaru,
+        rilisan, dicari)
 }
 
 @Composable
@@ -351,7 +364,8 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         baris("Donghua", data.donghua)
         data.tema.forEach { (nama, isi) -> baris(nama, isi) }
         baris("Episode Terbaru", data.episodeBaru, lencana = "EP BARU")
-        baris("Rilisan Terbaru", data.rilisan, lencana = "BARU")
+        baris("Rilisan Terbaru Tahun Ini", data.rilisan, lencana = "BARU")
+        baris("Paling Banyak Dicari", data.dicari)
     }
 }
 
