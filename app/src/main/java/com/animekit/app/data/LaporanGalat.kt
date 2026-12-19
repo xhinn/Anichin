@@ -59,13 +59,13 @@ object LaporanGalat {
      * gambar, dst). Ikut melampirkan jejak 20 langkah terakhir. Tempat yang
      * sama dilaporkan paling sering sekali per 20 detik agar tidak membanjir.
      */
-    fun kejadian(tempat: String, ket: String) {
+    fun kejadian(ringkasan: String, lokasi: String) {
         val now = System.currentTimeMillis()
         synchronized(terakhirKejadian) {
-            if (now - (terakhirKejadian[tempat] ?: 0L) < 20_000) return
-            terakhirKejadian[tempat] = now
+            if (now - (terakhirKejadian[ringkasan] ?: 0L) < 20_000) return
+            terakhirKejadian[ringkasan] = now
         }
-        runCatching { tulis("KEJADIAN", "$tempat | $ket", null) }
+        runCatching { tulis("KEJADIAN", lokasi, null, ringkasan) }
         versi.intValue = versi.intValue + 1
     }
 
@@ -101,7 +101,7 @@ object LaporanGalat {
                     val now = System.currentTimeMillis()
                     if (now - terakhirLapor >= 60_000) {
                         terakhirLapor = now
-                        val e = Throwable("UI macet lebih dari 4 detik (tumpukan thread utama)")
+                        val e = Throwable("Layar tidak merespons lebih dari 4 detik")
                         e.stackTrace = utamaLooper.thread.stackTrace
                         tulis("UI MACET", "thread=${utamaLooper.thread.name}", e)
                         versi.intValue = versi.intValue + 1
@@ -142,30 +142,67 @@ object LaporanGalat {
 
     private fun jam() = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
 
-    private fun tulis(jenis: String, ket: String, e: Throwable?) {
+    /** Satu laporan yang sudah dipilah untuk ditampilkan di dialog. */
+    class Entri(val tingkat: String, val judul: String, val waktu: String,
+                val id: String, val ringkas: String, val isi: String)
+
+    private fun profil(jenis: String): Pair<String, String> = when {
+        jenis.startsWith("FATAL") -> "KRITIS" to "Aplikasi berhenti"
+        jenis.startsWith("UI MACET") -> "TINGGI" to "Layar macet"
+        jenis.startsWith("KELUAR") -> "TINGGI" to "Dihentikan sistem"
+        jenis.startsWith("KEJADIAN") -> "SEDANG" to "Fungsi gagal"
+        else -> "SEDANG" to "Galat ringan"
+    }
+
+    private fun tulis(jenis: String, ket: String, e: Throwable?, ringkasan: String? = null) {
         val c = app ?: return
         val rt = Runtime.getRuntime()
         val mb = 1024 * 1024
         val versiApp = runCatching {
             c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "?"
         val tumpukan = StringWriter().also { w -> e?.printStackTrace(PrintWriter(w)) }.toString()
-        val jj = synchronized(jejakAntre) { jejakAntre.joinToString("\n") }
+        val jj = synchronized(jejakAntre) { jejakAntre.joinToString("\n") { "  $it" } }
+        val sekarang = Date()
+        val (tingkat, judul) = profil(jenis)
+        val ringkas = ringkasan ?: if (e == null) ket else {
+            val nama = e.javaClass.simpleName.takeIf { it != "Throwable" }?.let { "$it: " }.orEmpty()
+            nama + (e.message ?: "tanpa pesan")
+        }
         val blok = buildString {
-            append("=== ").append(jenis).append(" | ")
-                .append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
-                .append(" ===\n")
-            append(ket).append('\n')
-            append("HP: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} " +
-                "(SDK ${Build.VERSION.SDK_INT}), aplikasi $versiApp\n")
-            append("Memori: dipakai ${(rt.totalMemory() - rt.freeMemory()) / mb} MB " +
-                "dari maks ${rt.maxMemory() / mb} MB\n")
-            if (jj.isNotEmpty()) append("Jejak terakhir:\n").append(jj).append('\n')
-            if (tumpukan.isNotEmpty()) append(tumpukan).append('\n')
+            append("## [").append(tingkat).append("] ").append(judul).append('\n')
+            append("ID         : AK-").append(SimpleDateFormat("MMdd-HHmmss", Locale.US).format(sekarang)).append('\n')
+            append("Waktu      : ").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(sekarang)).append('\n')
+            append("Aplikasi   : Animekit $versiApp\n")
+            append("Perangkat  : ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n")
+            append("Memori     : ${(rt.totalMemory() - rt.freeMemory()) / mb} / ${rt.maxMemory() / mb} MB\n")
+            append("Lokasi     : ").append(ket).append('\n')
+            append("Ringkasan  : ").append(ringkas.take(300)).append('\n')
+            if (jj.isNotEmpty()) append("\nJejak langkah:\n").append(jj).append('\n')
+            if (tumpukan.isNotEmpty()) append("\nTumpukan:\n").append(tumpukan.trimEnd()).append('\n')
         }
         synchronized(kunci) {
             val f = File(c.filesDir, BERKAS)
             val lama = if (f.exists()) f.readText() else ""
             f.writeText((blok + "\n" + lama).take(BATAS))   // terbaru di atas
+        }
+    }
+
+    /** Pilah berkas laporan menjadi entri (terbaru dulu). Format lama jadi satu entri. */
+    fun daftar(ctx: Context): List<Entri> {
+        val teks = baca(ctx) ?: return emptyList()
+        if (!teks.contains("## [")) {
+            return listOf(Entri("INFO", "Catatan galat", "-", "-",
+                teks.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(120), teks))
+        }
+        fun nilai(blok: String, kunci: String) = blok.lineSequence()
+            .firstOrNull { it.startsWith(kunci) }?.substringAfter(':')?.trim() ?: "-"
+        return teks.split(Regex("(?m)^(?=## \\[)")).filter { it.startsWith("## [") }.map { blok ->
+            val kepala = blok.lineSequence().first()
+            Entri(
+                tingkat = kepala.substringAfter("[").substringBefore("]"),
+                judul = kepala.substringAfter("] ").trim(),
+                waktu = nilai(blok, "Waktu"), id = nilai(blok, "ID"),
+                ringkas = nilai(blok, "Ringkasan"), isi = blok.trim())
         }
     }
 
