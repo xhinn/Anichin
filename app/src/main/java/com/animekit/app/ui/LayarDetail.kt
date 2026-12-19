@@ -125,14 +125,8 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (judul.skor > 0) Row(Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF2B2B2E))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Star, null, tint = Kuning,
-                            modifier = Modifier.size(15.dp))
-                        Text(" %.1f".format(judul.skor), color = Putih, fontSize = 13.sp)
-                    }
+                    if (judul.skor > 0) ChipApp("%.1f".format(judul.skor),
+                        bintang = true, padV = 5)
                     if (infoTeks.isNotEmpty()) Text(infoTeks, color = TintaLembut,
                         fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
@@ -141,10 +135,7 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         judul.genre.take(3).forEach { g ->
-                            Text(labelGenre(g), color = Putih, fontSize = 13.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF2B2B2E))
-                                    .padding(horizontal = 8.dp, vertical = 5.dp))
+                            ChipApp(labelGenre(g), padV = 5)
                         }
                     }
                 }
@@ -243,15 +234,8 @@ private fun DaftarEpisode(judul: Judul, aktif: Int, onPutar: (Int) -> Unit) {
             contentPadding = PaddingValues(0.dp)) {
             items(rentang.indices.toList()) { i ->
                 val on = i == pilih
-                Box(Modifier.clip(RoundedCornerShape(50))
-                    .background(if (on) Kuning else Kartu)
-                    .border(1.dp, if (on) Kuning else Garis, RoundedCornerShape(50))
-                    .clickable { pilih = i }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("${rentang[i].first()}–${rentang[i].last()}", fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (on) Hitam else Putih)
-                }
+                ChipApp("${rentang[i].first()}–${rentang[i].last()}", aktif = on,
+                    ukuran = 12, sudut = 20, padH = 14, padV = 7) { pilih = i }
             }
         }
     }
@@ -292,4 +276,5 @@ private fun bersihkanSinopsis(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
