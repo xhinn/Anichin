@@ -490,19 +490,10 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                     Column(Modifier.weight(1f)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            if (j.skor > 0) Row(Modifier.clip(RoundedCornerShape(6.dp))
-                                .background(Color(0x66FFFFFF))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Star, null, tint = Putih,
-                                    modifier = Modifier.size(14.dp))
-                                Text(" %.1f".format(j.skor), color = Putih, fontSize = 12.sp)
-                            }
+                            if (j.skor > 0) ChipApp("%.1f".format(j.skor),
+                                ukuran = 12, padV = 4, bintang = true)
                             j.genre.take(2).forEach { g ->
-                                Text(labelGenre(g), color = Putih, fontSize = 12.sp,
-                                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0x66FFFFFF))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp))
+                                ChipApp(labelGenre(g), ukuran = 12, padV = 4)
                             }
                             Text("Ep ${j.episodePertama}", color = Putih, fontSize = 12.sp)
                         }
@@ -549,5 +540,6 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         }
     }
 }
+
 
 
