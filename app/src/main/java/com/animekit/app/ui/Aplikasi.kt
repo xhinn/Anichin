@@ -149,6 +149,11 @@ fun Aplikasi(bukaIdAwal: Int = 0, episodeAwal: Int = 1) {
             else -> tab = 0
         }
     }
+    LaunchedEffect(putar, detail, tab) {
+        com.animekit.app.data.LaporanGalat.jejak("layar: pemutar=${putar?.let { "id${it.first.id} ep${it.second}" }} " +
+            "detail=${detail?.id} tab=$tab")
+    }
+    DialogLaporan()
     val daftar = katalog
     when {
         putar != null -> LayarPutar(putar!!.first, putar!!.second,
@@ -540,6 +545,7 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         }
     }
 }
+
 
 
 
