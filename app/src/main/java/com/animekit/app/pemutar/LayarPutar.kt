@@ -1831,7 +1831,7 @@ private fun PanelEpisode(judul: Judul, episode: Int, layarPenuh: Boolean,
                             fontSize = uk.teksKartu, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                         if (judul.durasiDetik > 0) Text("${judul.durasiDetik / 60} mnt",
-                            color = AbuPutar, fontSize = uk.teksKartu - 3.sp,
+                            color = AbuPutar, fontSize = (uk.teksKartu.value - 3).sp,
                             modifier = Modifier.padding(top = 2.dp))
                     }
                 }
