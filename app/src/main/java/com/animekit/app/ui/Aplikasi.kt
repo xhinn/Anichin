@@ -240,7 +240,7 @@ private fun susunBeranda(daftar: List<Judul>): DataBeranda {
     val calonUnggulan = tren.ifEmpty { populer }.ifEmpty { daftar }
     val unggulan = calonUnggulan.filter { it.banner.isNotBlank() }
         .ifEmpty { calonUnggulan.filter { it.poster.isNotBlank() } }
-        .distinctBy { it.id }.take(8)
+        .distinctBy { it.id }.take(10)
     // Hero, Trending, dan Donghua dipakai sekali; baris tema tidak saling
     // menyedot, jadi satu judul boleh muncul di beberapa tema.
     val dipakai = mutableSetOf<Int>()
@@ -549,4 +549,5 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         }
     }
 }
+
 
