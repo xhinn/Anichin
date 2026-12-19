@@ -358,7 +358,8 @@ private fun LayarBeranda(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                                 .clip(RoundedCornerShape(8.dp)).background(KremGelap)
                                 .clickable { onPutar(j, p.episode) }) {
                                 Gambar(j.banner.ifBlank { j.poster }, j.judul,
-                                    Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                                    Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                                    cadangan = j.poster)
                                 Box(Modifier.align(Alignment.Center).size(52.dp)
                                     .clip(CircleShape).background(Color(0x99000000)),
                                     Alignment.Center) {
@@ -437,7 +438,7 @@ private fun HeroAnimekit(unggulan: List<Judul>,
             Box(Modifier.fillMaxSize().clickable { onDetail(j) }) {
                 Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
                     Modifier.matchParentSize(), contentScale = ContentScale.Crop,
-                    cadangan = j.banner.ifBlank { j.poster })
+                    cadangan = j.poster)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x59000000), 0.45f to Color.Transparent,
                     0.78f to Color(0xCC0A0A0A), 1f to Hitam)))
@@ -505,7 +506,7 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
             Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
                 Modifier.matchParentSize().blur(28.dp),
                 contentScale = ContentScale.Crop,
-                cadangan = j.banner.ifBlank { j.poster })
+                cadangan = j.poster)
             Box(Modifier.matchParentSize().background(Color(0xC7000000)))
             Column(Modifier.fillMaxSize()) {
                 // Judul tengah di atas video.
@@ -575,7 +576,7 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
                             Modifier.width(52.dp).aspectRatio(2f / 3f)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { onDetail(j) },
-                            contentScale = ContentScale.Crop)
+                            contentScale = ContentScale.Crop, cadangan = j.banner)
                     }
                 }
             }
@@ -693,7 +694,7 @@ private fun VideoIntip(j: Judul, aktif: Boolean, onKetuk: () -> Unit) {
         if (!bingkai) {
             Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
                 Modifier.matchParentSize(), contentScale = ContentScale.Crop,
-                cadangan = j.banner.ifBlank { j.poster })
+                cadangan = j.poster)
         }
         AndroidView(factory = { c ->
             PlayerView(c).also { pv ->
@@ -725,4 +726,5 @@ private fun VideoIntip(j: Judul, aktif: Boolean, onKetuk: () -> Unit) {
         }
     }
 }
+
 
