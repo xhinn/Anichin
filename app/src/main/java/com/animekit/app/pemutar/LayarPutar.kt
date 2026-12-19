@@ -508,7 +508,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // bawaan pemutar bisa memilih bahasa lain. Calon lain
             // tanpa preferensi (dub tetap audio bawaannya).
             .setPreferredAudioLanguages(
-                *(if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray<String>()))
+                *(if (c.dub) arrayOf("eng", "en") else if (c.audioJpn) arrayOf("jpn", "ja") else emptyArray<String>()))
             .setPreferredTextLanguage("id")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, pilihanSub == "off" || c.subMenempel)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
@@ -1853,6 +1853,7 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
 
