@@ -148,6 +148,7 @@ import com.animekit.app.data.Sumber
 import com.animekit.app.data.labelGenre
 import com.animekit.app.data.labelFormat
 import com.animekit.app.data.labelStatus
+import com.animekit.app.ui.ChipApp
 import com.animekit.app.ui.Kartu
 import com.animekit.app.ui.KremGelap
 import com.animekit.app.ui.Krem
@@ -314,6 +315,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     var bingkai by remember { mutableStateOf(false) }
     var cues by remember { mutableStateOf<List<CueSub>>(emptyList()) }
     var macetSejak by remember { mutableLongStateOf(0L) }
+    // Posisi halus khusus subtitle (100 ms), terpisah dari loop 500 ms.
+    var posisiSub by remember { mutableLongStateOf(0L) }
     var tanpaBingkai by remember { mutableLongStateOf(0L) }
     // Total tanpa frame per episode: TIDAK di-reset saat ganti calon/cari ulang,
     // supaya tenggat benar-benar berlaku walau calon bergilir tiap 10 dtk.
@@ -364,7 +367,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // bangkit dengan buffer terlalu tipis di jaringan yang
             // baru terbukti lambat hanya menjadwalkan macet berikut.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 60_000, 120, 600)
+                .setBufferDurationsMs(30_000, 60_000, 800, 2_500)
                 // Utamakan durasi buffer daripada ukuran byte: di 4G
                 // naik-turun kualitas varian berubah, target waktu
                 // buffer tetap tercapai (fitur Media3 terbuka).
@@ -422,13 +425,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         // Sub Indonesia sudah menempel di video: tanpa konfigurasi sub
         // sampingan sama sekali, apa pun pilihan penonton (sub ganda).
         if (!c.subMenempel) {
-        subId?.let {
-            subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(it))
-                .setMimeType(MimeTypes.TEXT_VTT).setLanguage("id").setLabel("Indonesia")
-                .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
-                .setSelectionFlags(if (pilihanSub == "id") C.SELECTION_FLAG_DEFAULT else 0).build()
-        }
-        if (pilihanSub == "off") subs.clear()
+        // Sub sampingan TIDAK dipasang ke MediaItem: yang tampil hanya
+        // overlay sendiri, dan 404 pada VTT sampingan fatal bagi video.
         }
         // URL HLS tanpa akhiran .m3u8 (proxy/sumber baru) wajib
         // mime eksplisit: tanpa ini pemutar membacanya sebagai
@@ -514,9 +512,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     // lompatKeluarga: macet/error wajib lompat ke keluarga gudang
     // lain (vidtube+megaplay satu keluarga), bukan tetangga
     // antrean berikutnya. Pilihan manual penonton tidak dilompatkan.
+    var galatJaringanLokal = false
     fun gantiCalon(berikutnya: Int, blacklist: Boolean = true,
                    lompatKeluarga: Boolean = blacklist) {
-        if (blacklist) calon.getOrNull(indeks)?.let { c ->
+        if (blacklist && !galatJaringanLokal) calon.getOrNull(indeks)?.let { c ->
             runCatching { java.net.URI(c.url).host }.getOrNull()
                 ?.let { hostMati = hostMati + it
                     // Host gagal dicatat lokal: episode berikut host
@@ -542,7 +541,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         val tujuan = bedaPenyedia ?: if (kualitasPilih > 0 && berikutnya < calon.size &&
             !Kualitas.punya(calon[berikutnya], kualitasPilih))
             (berikutnya until calon.size).firstOrNull {
-                !calon[it].dub && Kualitas.punya(calon[it], kualitasPilih) }
+                calon[it].dub == calon[berikutnya].dub &&
+                    Kualitas.punya(calon[it], kualitasPilih) }
                 ?: berikutnya
         else berikutnya
         if (tujuan < calon.size) {
@@ -845,7 +845,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     DisposableEffect(player) {
         val pendengar = object : Player.Listener {
             override fun onIsPlayingChanged(p: Boolean) { main = p }
-            override fun onPlayWhenReadyChanged(p: Boolean, alasan: Int) { ingin = p }
+            override fun onPlayWhenReadyChanged(p: Boolean, alasan: Int) {
+                ingin = p && player.playbackState != Player.STATE_ENDED
+            }
             override fun onRenderedFirstFrame() {
                 DebugWaktu.framePertama() // DEBUG-WAKTU
                 bingkai = true; gagal = false; memuat = false
@@ -900,9 +902,19 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     "gagal calon=$indeks kode=${error.errorCodeName} " +
                     "penyedia=${calon.getOrNull(indeks)?.penyedia}")
                 // Gagal langsung ganti calon berikutnya, tidak mengulang tautan mati.
+                // Error jaringan HP sendiri (offline/timeout) bukan salah host:
+                // jangan masuk daftar hitam.
+                galatJaringanLokal = error.errorCode ==
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 gantiCalon(indeks + 1)
+                galatJaringanLokal = false
             }
             override fun onPlaybackStateChanged(state: Int) {
+                // Tamat = bukan lagi "ingin main": ikon Play, layar boleh mati.
+                if (state == Player.STATE_ENDED) ingin = false
+                else if (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
+                    ingin = player.playWhenReady
                 // DEBUG-WAKTU
                 if (state == Player.STATE_BUFFERING) DebugWaktu.buffering()
                 if (state == Player.STATE_READY) DebugWaktu.siap()
@@ -935,7 +947,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     }
 
     LaunchedEffect(Unit) {
+        while (true) { posisiSub = player.currentPosition.coerceAtLeast(0); delay(100) }
+    }
+    LaunchedEffect(Unit) {
         var posisiTerakhir = -1L
+        var tikSimpan = 0L
         var bufferingSejak = 0L
         while (true) {
             delay(500)
@@ -963,8 +979,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     .distinct().sortedDescending()
             // Durasi katalog tetap tampil sampai pemutar tahu durasi asli.
             if (player.duration > 0) durasi = player.duration
-            if (posisi > 3000) Simpanan.simpanProgres(ctx,
-                Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster))
+            tikSimpan += 500
+            if (posisi > 3000 && tikSimpan >= 5000) { tikSimpan = 0
+                Simpanan.simpanProgres(ctx,
+                    Progres(judul.id, episode, posisi, durasi, judul.judul, judul.poster)) }
             // 15 detik tanpa frame DAN buffer tidak maju: ganti host.
             // Batas 6 detik lama membuang calon sehat di 4G lambat
             // sebelum frame pertama sempat tiba, lalu semua calon
@@ -996,7 +1014,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 // Tersendat TIDAK menurunkan kualitas (720p tetap):
                 // buffer/coba lagi di ember yang sama, lalu ganti
                 // calon bersih+selaras lain pada ember yang sama.
-                if (bufferingSejak >= 6000) {
+                if (bufferingSejak >= 10_000) {
                     bufferingSejak = 0; gantiCalon(indeks + 1, blacklist = false, lompatKeluarga = true)
                 }
             } else bufferingSejak = 0
@@ -1055,6 +1073,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             AndroidView(factory = { c ->
                 PlayerView(c).apply {
                     this.player = player; useController = false
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     subtitleView?.visibility = View.GONE
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1092,11 +1111,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                             fontSize = 34.sp)
                     }
                     Spacer(Modifier.height(20.dp))
-                    Text("Ups! Tidak ada sambungan.", color = Putih,
+                    Text("Ups! Video belum bisa diputar.", color = Putih,
                         fontWeight = FontWeight.ExtraBold, fontSize = 22.sp,
                         textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
-                    Text("Periksa internetmu dan coba lagi.",
+                    Text("Periksa internetmu atau coba lagi sebentar lagi.",
                         color = Color(0xFFCCCCCC), fontSize = 15.sp,
                         textAlign = TextAlign.Center)
                     Spacer(Modifier.height(22.dp))
@@ -1114,7 +1133,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (calon.getOrNull(indeks)?.let { it.bersih && !it.subMenempel } == true)
                 // Cue Indonesia digeser mengikuti timeline calon terpilih;
                 // cue Inggris milik calon itu sendiri tidak digeser.
-                Subtitel.cuePada(cues, posisi -
+                Subtitel.cuePada(cues, posisiSub -
                     if (pilihanSub == "id")
                         (calon.getOrNull(indeks)?.geserSubMs ?: 0L) else 0L)
                     ?.let { cue ->
@@ -1167,23 +1186,29 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     IkonDatar(Icons.Filled.MoreVert, 40, 22) { panel = true; ketukan++ }
                 }
                 // Tengah: mundur 10, jeda/putar besar tanpa lingkaran, maju 10.
-                if (!gagal && bingkai && !sibuk) Row(
+                if (!gagal && bingkai && (!sibuk || !ingin)) Row(
                     Modifier.align(Alignment.Center)
                         .offset(y = if (layarPenuh) 0.dp else (-10).dp),
                     horizontalArrangement = Arrangement.spacedBy(if (layarPenuh) 72.dp else 22.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IkonDatar(Icons.Filled.Replay10,
                         if (layarPenuh) 54 else 42, if (layarPenuh) 38 else 30) {
-                        player.seekTo((posisi - 10000).coerceAtLeast(0)); ketukan++ }
+                        player.seekTo((player.currentPosition - 10000).coerceAtLeast(0)); ketukan++ }
                     Box(Modifier.size(if (layarPenuh) 72.dp else 52.dp).clip(CircleShape)
-                        .clickable { if (ingin) player.pause() else player.play(); ketukan++ },
+                        .clickable {
+                            if (player.playbackState == Player.STATE_ENDED) {
+                                player.seekTo(0); player.play()
+                            } else if (ingin) player.pause() else player.play()
+                            ketukan++ },
                         Alignment.Center) {
                         Icon(if (ingin) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
                             tint = Putih, modifier = Modifier.size(if (layarPenuh) 64.dp else 42.dp))
                     }
                     IkonDatar(Icons.Filled.Forward10,
                         if (layarPenuh) 54 else 42, if (layarPenuh) 38 else 30) {
-                        player.seekTo(posisi + 10000); ketukan++ }
+                        val d = player.duration
+                        val t = player.currentPosition + 10000
+                        player.seekTo(if (d > 0) minOf(t, d) else t); ketukan++ }
                 }
                 // Bawah: waktu - seek bar - durasi - layar penuh, lalu baris menu.
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -1199,7 +1224,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                         Slider(value = pecah,
                             onValueChange = { geser = it; ketukan++ },
                             onValueChangeFinished = {
-                                geser?.let { if (durasi > 0) player.seekTo((it * durasi).toLong()) }
+                                geser?.let {
+                                    val d = if (player.duration > 0) player.duration else 0L
+                                    if (d > 0) player.seekTo((it * d).toLong()) }
                                 geser = null
                             },
                             modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 8.dp),
@@ -1586,13 +1613,8 @@ private fun PanelEpisode(judul: Judul, episode: Int, onEpisode: (Int) -> Unit,
 
 @Composable
 private fun ChipInfo(teks: String, sorot: Boolean) {
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(KremGelap)
-        .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (sorot) Text("★ ", color = Kuning, fontSize = 14.sp)
-        Text(if (sorot) teks.removePrefix("★ ") else teks, color = Putih, fontSize = 14.sp,
-            fontWeight = if (sorot) FontWeight.Medium else FontWeight.Normal)
-    }
+    ChipApp(if (sorot) teks.removePrefix("★ ") else teks, ukuran = 14, sudut = 12,
+        padH = 14, padV = 8, bintang = sorot)
 }
 
 @Composable
@@ -1626,6 +1648,7 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
 
