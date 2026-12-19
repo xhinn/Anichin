@@ -1,6 +1,7 @@
 package com.animekit.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,7 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -133,4 +141,67 @@ val POLA_MUSIM = listOf(
 fun labelEpisode(judul: String, ep: Int): String {
     val musim = POLA_MUSIM.firstNotNullOfOrNull { it.find(judul)?.groupValues?.get(1) }
     return if (musim != null) "Musim $musim Episode $ep" else "Episode $ep"
+}
+
+
+/**
+ * Chip seragam seluruh aplikasi: teks SELALU putih di atas latar abu gelap.
+ * Aktif = latar sedikit lebih terang + garis putih tipis + teks tebal
+ * (kuning hanya aksen kecil di tempat lain). [bintang] menambah ikon skor.
+ */
+val LatarChip = Color(0xFF2B2B2E)
+val LatarChipAktif = Color(0xFF3C3C41)
+
+@Composable
+fun ChipApp(teks: String, modifier: Modifier = Modifier, aktif: Boolean = false,
+            ukuran: Int = 13, sudut: Int = 8, padH: Int = 10, padV: Int = 5,
+            bintang: Boolean = false, onKlik: (() -> Unit)? = null) {
+    Row(modifier.clip(RoundedCornerShape(sudut.dp))
+        .background(if (aktif) LatarChipAktif else LatarChip)
+        .border(1.dp, if (aktif) Putih else Color.Transparent,
+            RoundedCornerShape(sudut.dp))
+        .then(if (onKlik != null) Modifier.clickable { onKlik() } else Modifier)
+        .padding(horizontal = padH.dp, vertical = padV.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (bintang) {
+            Icon(Icons.Filled.Star, null, tint = Kuning,
+                modifier = Modifier.size((ukuran + 1).dp))
+            Spacer(Modifier.width(3.dp))
+        }
+        Text(teks, color = Putih, fontSize = ukuran.sp, maxLines = 1,
+            fontWeight = if (aktif || bintang) FontWeight.SemiBold else FontWeight.Medium)
+    }
+}
+
+
+/**
+ * Lembar pilihan dari bawah (Format, Urutan): satu gaya seluruh aplikasi.
+ * Pilihan aktif = centang putih + teks tebal.
+ */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LembarPilihan(judul: String, pilihan: List<String>, terpilih: String,
+                  onPilih: (String) -> Unit, onTutup: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onTutup,
+        containerColor = Color(0xFF1C1C1F), contentColor = Putih,
+        scrimColor = Color(0x99000000),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(judul, color = Putih, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 6.dp))
+            pilihan.forEachIndexed { i, p ->
+                val on = p == terpilih
+                Row(Modifier.fillMaxWidth().height(52.dp).clickable { onPilih(p) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(p, Modifier.weight(1f), color = Putih, fontSize = 15.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    if (on) Icon(Icons.Filled.Check, null, tint = Putih,
+                        modifier = Modifier.size(22.dp))
+                }
+                if (i < pilihan.lastIndex)
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Garis))
+            }
+        }
+    }
 }
