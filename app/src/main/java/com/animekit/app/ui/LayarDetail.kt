@@ -96,7 +96,8 @@ fun LayarDetail(judul: Judul, onKembali: () -> Unit, onPutar: (Int) -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(KremGelap)) {
                 Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
-                    Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                    cadangan = judul.poster)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x66000000), 0.55f to Color.Transparent, 1f to Hitam)))
             }
@@ -247,7 +248,8 @@ private fun DaftarEpisode(judul: Judul, aktif: Int, onPutar: (Int) -> Unit) {
                 Box(Modifier.width(150.dp).aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(8.dp)).background(KremGelap)) {
                     Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
-                        Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                        Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                        cadangan = judul.poster)
                     Box(Modifier.align(Alignment.Center).size(38.dp).clip(CircleShape)
                         .background(Color(0x99000000)), Alignment.Center) {
                         Icon(Icons.Filled.PlayArrow, "Putar", tint = Putih,
@@ -276,5 +278,6 @@ private fun bersihkanSinopsis(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
