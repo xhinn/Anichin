@@ -53,11 +53,8 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items((0..6).toList()) { i ->
                 val aktif = i == dipilih
-                Text(if (i == 0) "Hari ini" else hari.format(Date(batas[i] * 1000)),
-                    Modifier.clip(RoundedCornerShape(50))
-                        .background(if (aktif) Vermillion else Kartu)
-                        .clickable { dipilih = i }.padding(16.dp, 9.dp),
-                    color = if (aktif) Putih else Tinta)
+                ChipApp(if (i == 0) "Hari ini" else hari.format(Date(batas[i] * 1000)),
+                    aktif = aktif, ukuran = 14, sudut = 20, padH = 16, padV = 9) { dipilih = i }
             }
         }
         val isi = semua?.filter { it.waktu >= batas[dipilih] && it.waktu < batas[dipilih + 1] }
@@ -90,3 +87,4 @@ fun LayarJadwal(daftar: List<Judul>, onDetail: (Judul) -> Unit) {
         }
     }
 }
+
