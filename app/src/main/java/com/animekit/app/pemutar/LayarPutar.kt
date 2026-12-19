@@ -451,7 +451,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 siapkan(berikut.value, posisiAwal)
             } else {
                 gagal = true; memuat = false
-                com.animekit.app.data.LaporanGalat.kejadian("pemutar: tak ada calon selaras", "id=${judul.id} ep=$episode")
+                com.animekit.app.data.LaporanGalat.kejadian("Tidak ada sumber dengan subtitle selaras", "id=${judul.id} ep=$episode")
             }
             return
         }
@@ -629,7 +629,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                     memuat = false
                     if (baru.isEmpty()) {
                         gagal = true
-                        com.animekit.app.data.LaporanGalat.kejadian("pemutar: semua sumber habis (cari ulang kosong)", "id=${judul.id} ep=$episode")
+                        com.animekit.app.data.LaporanGalat.kejadian("Semua sumber video habis", "id=${judul.id} ep=$episode")
                     }
                     else { calon = Simpanan.urutSehat(ctx, baru); indeks = 0; siapkan(calon[0], posisi) }
                 }
@@ -752,7 +752,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 calon = calon + daftarPenuh.filter { c -> calon.none { it.url == c.url } }
         } else if (daftarPenuh.isEmpty()) {
             gagal = true; memuat = false
-            com.animekit.app.data.LaporanGalat.kejadian("pemutar: tidak ada sumber sama sekali", "id=${judul.id} ep=$episode")
+            com.animekit.app.data.LaporanGalat.kejadian("Sumber video tidak ditemukan", "id=${judul.id} ep=$episode")
         }
         else {
             calon = daftarPenuh
@@ -1081,7 +1081,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 totalTanpaBingkai += 500
                 if (totalTanpaBingkai >= 45000) {
                     totalTanpaBingkai = 0; gagal = true; memuat = false
-                    com.animekit.app.data.LaporanGalat.kejadian("pemutar: 45 dtk tanpa frame pertama", "id=${judul.id} ep=$episode")
+                    com.animekit.app.data.LaporanGalat.kejadian("Video tidak tampil setelah 45 detik", "id=${judul.id} ep=$episode")
                 }
             } else if (bingkai) totalTanpaBingkai = 0
             posisiTerakhir = posisi
@@ -1853,6 +1853,7 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
 
