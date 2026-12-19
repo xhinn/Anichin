@@ -77,14 +77,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.animekit.app.data.Calon
 import com.animekit.app.data.Judul
 import com.animekit.app.data.Katalog
 import com.animekit.app.data.Simpanan
 import com.animekit.app.data.Sumber
 import com.animekit.app.data.labelGenre
+import com.animekit.app.pemutar.CueSub
 import com.animekit.app.pemutar.LayarPutar
+import com.animekit.app.pemutar.PenambahResolusi
+import com.animekit.app.pemutar.PlaylistLangsung
+import com.animekit.app.pemutar.Subtitel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 
 // Ikon Intip: kotak tegak membulat + segitiga putar + garis tegak
 // kiri-kanan, tanpa titik (pola final pengguna).
@@ -478,86 +498,230 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
     val status = rememberPagerState(pageCount = { isi.size })
     VerticalPager(status, Modifier.fillMaxSize().background(Hitam)) { i ->
         val j = isi[i]
-        // Gerak halus backdrop sebagai klip intip; Tonton Sekarang
-        // membuka episode nyata katalog.
-        var besar by remember(j.id) { mutableStateOf(false) }
-        LaunchedEffect(j.id, status.currentPage) {
-            besar = false
-            if (status.currentPage == i) { delay(80); besar = true }
-        }
-        val skala by animateFloatAsState(if (besar) 1.12f else 1f,
-            tween(9000), label = "intip")
+        val aktif = status.currentPage == i
         Box(Modifier.fillMaxSize()) {
-            Gambar(j.banner.ifBlank { j.poster }, j.judul,
-                Modifier.matchParentSize().graphicsLayer {
-                    scaleX = skala; scaleY = skala },
-                contentScale = ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                0f to Color(0x73000000), 0.35f to Color.Transparent,
-                0.72f to Color(0x99000000), 1f to Color(0xE60A0A0A))))
-            Text(j.judul, color = Putih, textAlign = TextAlign.Center,
-                fontWeight = FontWeight.ExtraBold, fontSize = 24.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
-                    .padding(horizontal = 32.dp, vertical = 54.dp))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (j.skor > 0) ChipApp("%.1f".format(j.skor),
-                                ukuran = 12, padV = 4, bintang = true)
-                            j.genre.take(2).forEach { g ->
-                                ChipApp(labelGenre(g), ukuran = 12, padV = 4)
-                            }
-                            Text("Ep ${j.episodePertama}", color = Putih, fontSize = 12.sp)
-                        }
-                        val sinopsis = j.sinopsis.replace(Regex("<[^>]*>"), "").trim()
-                        if (sinopsis.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(sinopsis, color = Color(0xFFE8E8EA), fontSize = 14.sp,
-                                lineHeight = 19.sp, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val disimpan = j.id in favoritSet
-                        Icon(if (disimpan) Icons.Filled.Check else Icons.Filled.Add,
-                            "Daftar Saya", tint = Putih,
-                            modifier = Modifier.size(34.dp).clickable {
-                                Simpanan.ubahFavorit(ctx, j.id)
-                                favoritSet = Simpanan.favorit(ctx) })
-                        Text("Daftar Saya", color = Putih, fontSize = 11.sp)
-                    }
+            // Latar: banner yang sama, diburamkan dan digelapkan, seperti
+            // tangkapan Laftel pengguna. Fokus hanya video di tengah.
+            Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
+                Modifier.matchParentSize().blur(28.dp),
+                contentScale = ContentScale.Crop,
+                cadangan = j.banner.ifBlank { j.poster })
+            Box(Modifier.matchParentSize().background(Color(0xC7000000)))
+            Column(Modifier.fillMaxSize()) {
+                // Judul tengah di atas video.
+                Box(Modifier.fillMaxWidth().weight(0.62f).statusBarsPadding()
+                    .padding(horizontal = 32.dp),
+                    contentAlignment = Alignment.BottomCenter) {
+                    Text(j.judul, color = Putih, textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.ExtraBold, fontSize = 24.sp,
+                        lineHeight = 29.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 18.dp))
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).height(52.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x59FFFFFF))
-                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
-                        .clickable { onPutar(j, j.episodePertama) },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.PlayArrow, null, tint = Putih)
-                        Text(" Tonton Sekarang", color = Putih,
-                            fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                // Video jalan di tengah, senyap, sub Indonesia di bawahnya.
+                VideoIntip(j, aktif) { onPutar(j, j.episodePertama) }
+                // Info di bawah video: chip, sinopsis, Daftar Saya,
+                // Tonton Sekarang, poster kecil.
+                Column(Modifier.fillMaxWidth().weight(1f)
+                    .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.Bottom) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (j.skor > 0) ChipApp("%.1f".format(j.skor),
+                                    ukuran = 12, padV = 4, bintang = true)
+                                j.genre.take(2).forEach { g ->
+                                    ChipApp(labelGenre(g), ukuran = 12, padV = 4)
+                                }
+                                Text("Ep ${j.episodePertama}", color = Putih,
+                                    fontSize = 12.sp)
+                            }
+                            val sinopsis = j.sinopsis
+                                .replace(Regex("<[^>]*>"), "").trim()
+                            if (sinopsis.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(sinopsis, color = Color(0xFFE8E8EA),
+                                    fontSize = 14.sp, lineHeight = 19.sp,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val disimpan = j.id in favoritSet
+                            Icon(if (disimpan) Icons.Filled.Check else Icons.Filled.Add,
+                                "Daftar Saya", tint = Putih,
+                                modifier = Modifier.size(34.dp).clickable {
+                                    Simpanan.ubahFavorit(ctx, j.id)
+                                    favoritSet = Simpanan.favorit(ctx) })
+                            Text("Daftar Saya", color = Putih, fontSize = 11.sp)
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Gambar(j.poster, j.judul,
-                        Modifier.width(52.dp).aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onDetail(j) },
-                        contentScale = ContentScale.Crop)
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).height(52.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x59FFFFFF))
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                            .clickable { onPutar(j, j.episodePertama) },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.PlayArrow, null, tint = Putih)
+                            Text(" Tonton Sekarang", color = Putih,
+                                fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Gambar(j.poster, j.judul,
+                            Modifier.width(52.dp).aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onDetail(j) },
+                            contentScale = ContentScale.Crop)
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Pita video Intip di tengah layar, pola tangkapan Laftel pengguna:
+ * video jalan senyap, sub Indonesia satu baris di bawah video.
+ * Hanya halaman aktif yang mencari calon dan memutar; halaman lain
+ * diam supaya kuota dan baterai tidak boros. Pratinjau dibatasi
+ * 480p dan buffer pendek. Gagal = poster tetap tampil, tanpa teks galat.
+ */
+@Composable
+private fun VideoIntip(j: Judul, aktif: Boolean, onKetuk: () -> Unit) {
+    val ctx = LocalContext.current
+    var calon by remember(j.id) { mutableStateOf<Calon?>(null) }
+    var cues by remember(j.id) { mutableStateOf<List<CueSub>>(emptyList()) }
+    var posisi by remember(j.id) { mutableStateOf(0L) }
+    var bingkai by remember(j.id) { mutableStateOf(false) }
 
+    val player = remember(j.id) {
+        val pemilih = DefaultTrackSelector(ctx).apply {
+            parameters = buildUponParameters()
+                .setMaxVideoSize(854, 480)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+        ExoPlayer.Builder(ctx).setTrackSelector(pemilih)
+            .setLoadControl(DefaultLoadControl.Builder()
+                .setBufferDurationsMs(8_000, 16_000, 600, 1_500)
+                .setPrioritizeTimeOverSizeThresholds(true).build())
+            .build().apply {
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+            }
+    }
+    DisposableEffect(j.id) {
+        onDispose { player.release() }
+    }
 
+    // Cari calon bersih+selaras pertama, sama seperti pemutar utama.
+    LaunchedEffect(j.id, aktif) {
+        if (!aktif || calon != null) return@LaunchedEffect
+        val ep = j.episodePertama
+        runCatching {
+            Sumber.calon(j.id, ep, cadanganId = j.cadanganId,
+                cadanganRute = j.cadanganRute,
+                bersihTambahan = j.bersihTambahan,
+                tolakPenyedia = j.tolakPenyedia,
+                cadanganEpisode = j.cadanganEpisode,
+                judulTeks = j.judul, donghua = "donghua" in j.baris,
+                onPertama = { pertama ->
+                    if (calon == null) calon = pertama.firstOrNull {
+                        it.bersih && it.selaras && !it.dub }
+                })
+        }.getOrNull()?.let { semua ->
+            if (calon == null) calon = semua.firstOrNull {
+                it.bersih && it.selaras && !it.dub }
+        }
+    }
 
+    // Sub Indonesia katalog untuk overlay di bawah video.
+    LaunchedEffect(j.id, aktif) {
+        if (!aktif || cues.isNotEmpty()) return@LaunchedEffect
+        val ep = j.episodePertama
+        Katalog.subIndonesia(j.id, ep)
+        Katalog.isiSubIndonesia(j.id, ep)?.let { cues = Subtitel.parse(it) }
+    }
 
+    // Pasang calon ke pemutar; mulai sesudah pembuka supaya langsung
+    // adegan dialog seperti pratinjau Laftel.
+    LaunchedEffect(calon, aktif) {
+        val c = calon ?: return@LaunchedEffect
+        if (!aktif) { player.pause(); return@LaunchedEffect }
+        if (player.currentMediaItem?.localConfiguration?.uri?.toString() == c.url) {
+            player.playWhenReady = true
+            return@LaunchedEffect
+        }
+        val mp4 = c.subMenempel || c.url.contains(".mp4") ||
+            c.url.contains("pixeldrain.com/api/file/") ||
+            c.url.contains("googlevideo.com/videoplayback")
+        val item = MediaItem.Builder().setUri(c.url)
+            .apply { if (!mp4) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            .build()
+        val pabrik = OkHttpDataSource.Factory(Katalog.http.newBuilder()
+            .addInterceptor(PenambahResolusi)
+            .addInterceptor(PlaylistLangsung).build())
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36")
+            .setDefaultRequestProperties(
+                c.headers.ifEmpty { mapOf("Referer" to c.referer) })
+        player.setMediaSource(
+            DefaultMediaSourceFactory(Sumber.pabrikPlaylist(pabrik, c.kunciPlaylist))
+                .createMediaSource(item), 90_000L)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    // Posisi untuk cue sub; berhenti memantau saat halaman tidak aktif.
+    LaunchedEffect(aktif, calon) {
+        if (!aktif) { player.pause(); return@LaunchedEffect }
+        while (true) {
+            posisi = player.currentPosition
+            if (!bingkai && player.playbackState == Player.STATE_READY &&
+                player.currentPosition > 0) bingkai = true
+            delay(250)
+        }
+    }
+
+    Box(Modifier.fillMaxWidth().aspectRatio(0.95f).background(Hitam)
+        .clickable { onKetuk() }) {
+        if (!bingkai) {
+            Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
+                Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                cadangan = j.banner.ifBlank { j.poster })
+        }
+        AndroidView(factory = { c ->
+            PlayerView(c).also { pv ->
+                pv.useController = false
+                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                pv.setShutterBackgroundColor(android.graphics.Color.BLACK)
+                pv.player = player
+            }
+        }, update = { it.player = player },
+            modifier = Modifier.matchParentSize())
+        if (aktif && calon == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(30.dp),
+                color = Putih, strokeWidth = 2.dp)
+        }
+        val c = calon
+        if (c != null && c.bersih && !c.subMenempel) {
+            Subtitel.cuePada(cues, posisi - c.geserSubMs)?.let { cue ->
+                Box(Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x8C000000))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    Text(cue.teks.replace("\n", " "), color = Putih,
+                        fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
