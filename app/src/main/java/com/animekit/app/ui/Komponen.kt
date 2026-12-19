@@ -44,7 +44,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.platform.LocalContext
 import com.animekit.app.data.Judul
@@ -123,17 +126,27 @@ fun TeksKartu(j: Judul) {
 @Composable
 fun ruangBawah(): Dp = 24.dp
 
-/** Gambar dengan crossfade, placeholder, dan latar saat gagal dimuat. */
+/** Gambar dengan crossfade, placeholder, dan latar saat gagal dimuat.
+ *  Bila [cadangan] diisi dan URL utama gagal (mis. versi original 404),
+ *  otomatis pindah ke URL cadangan supaya gambar tidak kosong. */
 @Composable
 fun Gambar(url: String, deskripsi: String?, modifier: Modifier = Modifier,
-           contentScale: ContentScale = ContentScale.Fit) {
+           contentScale: ContentScale = ContentScale.Fit,
+           cadangan: String = "") {
     val ctx = LocalContext.current
-    val permintaan = remember(url) {
-        ImageRequest.Builder(ctx).data(url.ifBlank { null }).crossfade(300).build()
+    var pakaiCadangan by remember(url, cadangan) { mutableStateOf(false) }
+    val aktif = if (pakaiCadangan && cadangan.isNotBlank()) cadangan else url
+    val permintaan = remember(aktif) {
+        ImageRequest.Builder(ctx).data(aktif.ifBlank { null }).crossfade(300).build()
     }
     val dasar = ColorPainter(KremGelap)
     AsyncImage(permintaan, deskripsi, modifier, placeholder = dasar, error = dasar,
-        fallback = dasar, contentScale = contentScale)
+        fallback = dasar, contentScale = contentScale,
+        onError = {
+            if (!pakaiCadangan && cadangan.isNotBlank() && cadangan != url) {
+                pakaiCadangan = true
+            }
+        })
 }
 
 val POLA_MUSIM = listOf(
@@ -209,3 +222,4 @@ fun LembarPilihan(judul: String, pilihan: List<String>, terpilih: String,
         }
     }
 }
+
