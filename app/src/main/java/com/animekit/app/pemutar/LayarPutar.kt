@@ -166,6 +166,7 @@ import com.animekit.app.data.labelGenre
 import com.animekit.app.data.labelFormat
 import com.animekit.app.data.labelStatus
 import com.animekit.app.ui.ChipApp
+import com.animekit.app.ui.Gambar
 import com.animekit.app.ui.Kartu
 import com.animekit.app.ui.KremGelap
 import com.animekit.app.ui.Krem
@@ -1131,8 +1132,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             .background(Color.Black)) {
             // Gambar langsung tampil: banner/poster dari cache selagi video
             // disiapkan, hilang begitu frame pertama ter-render.
-            if (!bingkai) AsyncImage(judul.banner.ifBlank { judul.poster }, judul.judul,
-                Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (!bingkai) Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
+                Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                cadangan = judul.poster)
             if (!bingkai) Box(Modifier.fillMaxSize().background(Color(0x66000000)))
             AndroidView(factory = { c ->
                 PlayerView(c).apply {
@@ -1822,8 +1824,9 @@ private fun PanelEpisode(judul: Judul, episode: Int, layarPenuh: Boolean,
                             .clip(bentuk).background(Color(0xFF1C1C1F))
                             .border(if (sedang) 3.dp else 0.dp,
                                 if (sedang) AksenPutar else Color.Transparent, bentuk)) {
-                            AsyncImage(judul.banner.ifBlank { judul.poster }, judul.judul,
-                                Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                            Gambar(judul.banner.ifBlank { judul.poster }, judul.judul,
+                                Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                                cadangan = judul.poster)
                             if (sedang) Box(Modifier.matchParentSize()
                                 .background(Color(0x66000000)))
                         }
@@ -1854,6 +1857,7 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
 
