@@ -227,7 +227,7 @@ private fun NavigasiBawah(aktif: Int, onPilih: (Int) -> Unit) {
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null) { onPilih(i) }.padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (dipilih) t.ikonAktif else t.ikon, t.label, tint = warna, modifier = Modifier.size(26.dp))
+                    Icon(if (dipilih) t.ikonAktif else t.ikon, t.label, tint = warna, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.height(3.dp))
                     Text(t.label, color = warna, fontSize = 11.sp,
                         fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Normal)
@@ -725,3 +725,4 @@ private fun VideoIntip(j: Judul, aktif: Boolean, onKetuk: () -> Unit) {
         }
     }
 }
+

@@ -29,7 +29,7 @@ object Mode {
 
 // Hitam, kuning, putih. Nama lama dipertahankan supaya layar yang
 // tidak dirombak tetap kompilasi; Vermillion kini aksen kuning.
-val Hitam = Color(0xFF0A0A0A)
+val Hitam = Color(0xFF121212)
 val Kuning = Color(0xFFFFD400)
 val Krem: Color get() = Hitam
 val KremGelap: Color get() = Color(0xFF232326)
@@ -70,3 +70,4 @@ fun TemaAnimekit(isi: @Composable () -> Unit) {
         Surface(color = Hitam, contentColor = Putih, content = isi)
     }
 }
+
