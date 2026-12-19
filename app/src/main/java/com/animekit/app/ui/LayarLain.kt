@@ -77,6 +77,11 @@ import com.animekit.app.CekEpisode
 import com.animekit.app.data.Judul
 import com.animekit.app.data.Simpanan
 import com.animekit.app.data.labelGenre
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Star
+import com.animekit.app.data.labelFormat
 
 // ---------- Cari ----------
 @Composable
@@ -112,16 +117,22 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
             else -> l.sortedByDescending { it.skor * 1000 + it.episode }
         }
     }
+    val bg = Color(0xFF1C1C1F)
+    val filterAktif = genre != "Semua" || format != "Semua format" || urut != "Popularitas"
+    val labelUrut = mapOf("Popularitas" to "Populer", "Skor Tertinggi" to "Skor",
+        "Terbaru" to "Terbaru", "Judul A-Z" to "A-Z")
     Column(Modifier.fillMaxSize().background(Hitam).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(8.dp)).background(Color(0xFF2B2B2E))
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+        // Kolom cari: sudut lembut, garis tipis, tombol hapus berupa ikon.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp)
+            .height(48.dp).clip(RoundedCornerShape(14.dp)).background(bg)
+            .border(1.dp, Garis, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Search, null, tint = Color(0xFFB9B9BF),
+            Icon(Icons.Filled.Search, null, tint = Color(0xFF8E8E95),
                 modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f)) {
-                if (cari.isEmpty()) Text("Cari judul, tag", color = Color(0xFFB9B9BF),
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (cari.isEmpty()) Text("Cari judul, tag", color = Color(0xFF8E8E95),
                     fontSize = 16.sp)
                 androidx.compose.foundation.text.BasicTextField(
                     cari, { cari = it }, singleLine = true,
@@ -130,70 +141,104 @@ fun LayarJelajah(daftar: List<Judul>, fokusCari: Boolean, onDetail: (Judul) -> U
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Kuning),
                     modifier = Modifier.fillMaxWidth())
             }
-            if (cari.isNotEmpty()) Text("Hapus", color = Kuning, fontSize = 13.sp,
-                modifier = Modifier.clickable { cari = "" }.padding(4.dp))
+            if (cari.isNotEmpty()) Box(Modifier.size(24.dp).clip(CircleShape)
+                .background(Color(0xFF3A3A3F)).clickable { cari = "" },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, "Hapus", tint = Putih, modifier = Modifier.size(14.dp))
+            }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
+        // Genre sebagai chip: tidak ada teks terpotong, aktif = kuning penuh.
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tabGenre) { g ->
                 val aktif = g == genre
-                Column(Modifier.clickable { genre = g }
-                    .padding(end = 22.dp, top = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (g == "Semua") g else labelGenre(g).let {
-                        if (it == g) when (g) {
-                            "Romance" -> "Romansa"; "Slice of Life" -> "Slice of Life"
-                            else -> g } else it },
-                        color = if (aktif) Putih else Color(0xFF9A9AA1),
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.width(28.dp).height(3.dp)
-                        .background(if (aktif) Kuning else Color.Transparent))
-                }
+                val nama = if (g == "Semua") g else labelGenre(g).let {
+                    if (it == g) when (g) { "Romance" -> "Romansa"; else -> g } else it }
+                ChipApp(nama, aktif = aktif, ukuran = 14, sudut = 18,
+                    padH = 16, padV = 9) { genre = g }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Garis))
+        // Baris hasil + dua filter ringkas berbentuk pil.
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("${hasil.size} Hasil", color = Color(0xFFC9C9CE), fontSize = 15.sp,
-                modifier = Modifier.weight(1f))
-            Box {
-                Row(Modifier.clickable { menuFormat = true },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(format, color = Color(0xFFC9C9CE), fontSize = 15.sp)
-                    Text("  ⌄", color = Color(0xFFC9C9CE), fontSize = 15.sp)
-                }
-                DropdownMenu(menuFormat, { menuFormat = false }) {
-                    pilihFormat.forEach { (nama, _) ->
-                        DropdownMenuItem(text = { Text(nama) },
-                            onClick = { format = nama; menuFormat = false })
-                    }
-                }
+            Row(Modifier.weight(1f)) {
+                Text("${hasil.size}", color = Putih, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(" hasil", color = Color(0xFF9A9AA1), fontSize = 15.sp)
             }
-            Spacer(Modifier.width(18.dp))
-            Box {
-                Row(Modifier.clickable { menuUrut = true },
+            if (filterAktif) {
+                Row(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable { genre = "Semua"; format = "Semua format"; urut = "Popularitas" }
+                    .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(urut, color = Color(0xFFC9C9CE), fontSize = 15.sp)
-                    Text("  ⌄", color = Color(0xFFC9C9CE), fontSize = 15.sp)
+                    Icon(Icons.Filled.Close, null, tint = Putih, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset", color = Putih, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
-                DropdownMenu(menuUrut, { menuUrut = false }) {
-                    listOf("Popularitas", "Skor Tertinggi", "Terbaru", "Judul A-Z")
-                        .forEach { u ->
-                            DropdownMenuItem(text = { Text(u) },
-                                onClick = { urut = u; menuUrut = false })
-                        }
-                }
+                Spacer(Modifier.width(4.dp))
             }
+            PilFilter(if (format == "Semua format") "Format" else format,
+                format != "Semua format") { menuFormat = true }
+            Spacer(Modifier.width(8.dp))
+            PilFilter(labelUrut[urut] ?: urut, urut != "Popularitas") { menuUrut = true }
         }
+        if (menuFormat) LembarPilihan("Format", pilihFormat.map { it.first }, format,
+            { format = it; menuFormat = false }, { menuFormat = false })
+        if (menuUrut) LembarPilihan("Urutkan",
+            listOf("Popularitas", "Skor Tertinggi", "Terbaru", "Judul A-Z"), urut,
+            { urut = it; menuUrut = false }, { menuUrut = false })
         if (hasil.isEmpty()) Kosong("Tidak ada judul yang cocok. Coba kata lain.")
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, ruangBawah()),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(hasil, key = { it.id }) { j ->
-                KartuPoster(j, lebar = 110) { onDetail(j) }
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            items(hasil, key = { it.id }) { j -> KartuCari(j) { onDetail(j) } }
+        }
+    }
+}
+
+/** Pil filter ringkas: label + panah, kuning bila filter aktif. */
+@Composable
+private fun PilFilter(teks: String, aktif: Boolean, onKlik: () -> Unit) {
+    Row(Modifier.height(32.dp).clip(RoundedCornerShape(16.dp))
+        .background(if (aktif) LatarChipAktif else LatarChip)
+        .border(1.dp, if (aktif) Putih else Color.Transparent,
+            RoundedCornerShape(16.dp))
+        .clickable { onKlik() }.padding(start = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(teks, color = Putih, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1)
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = Putih,
+            modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Kartu hasil Cari: poster 2:3, lencana skor, judul 2 baris, tahun + format. */
+@Composable
+private fun KartuCari(j: Judul, onKlik: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable { onKlik() }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+            .clip(RoundedCornerShape(10.dp)).background(KremGelap)) {
+            Gambar(j.poster, j.judul, Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop)
+            if (j.skor > 0) Row(Modifier.align(Alignment.BottomStart).padding(6.dp)
+                .clip(RoundedCornerShape(6.dp)).background(Color(0xCC000000))
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Star, null, tint = Kuning, modifier = Modifier.size(11.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("%.1f".format(j.skor), color = Putih, fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold)
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(j.judul, color = Putih, fontSize = 13.sp, lineHeight = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val meta = listOfNotNull(j.tahun.takeIf { it > 0 }?.toString(),
+            j.format.takeIf { it.isNotBlank() }?.let { labelFormat(it) }).joinToString(" · ")
+        if (meta.isNotEmpty()) Text(meta, color = Color(0xFF8E8E95), fontSize = 12.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -494,3 +539,4 @@ private fun BarisNotif(judul: String, ket: String, nilai: Boolean,
             uncheckedThumbColor = Putih, uncheckedTrackColor = Garis))
     }
 }
+
