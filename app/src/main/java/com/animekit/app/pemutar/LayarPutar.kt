@@ -1282,7 +1282,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             }
             // Panel menu tampil DI DALAM player (potret dan lanskap sama).
     // Menu ⋮ meluncur halus dari kanan ke kiri, keluar balik ke kanan.
-    AnimatedVisibility(visible = panel,
+    androidx.compose.animation.AnimatedVisibility(visible = panel,
         enter = fadeIn(tween(200)),
         exit = fadeOut(tween(180)),
         modifier = Modifier.fillMaxSize()) { PanelPengaturan(
