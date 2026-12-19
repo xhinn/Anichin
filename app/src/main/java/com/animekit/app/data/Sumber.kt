@@ -117,6 +117,20 @@ object Sumber {
         }
     }
 
+    /** Segmen-cepat: ember kualitas nyata calon (dari server).
+     *  Bawaan penonton 720p tetap; calon hanya-1080p membuat
+     *  irisan pertama ±4x lebih berat (Romeo ep2 HP: strmcx
+     *  1080p 1.003KB frame 7.851ms, vidtube 720p 247KB).
+     *  Calon ber-720p didahulukan, lalu 480p, tak diketahui,
+     *  terakhir terbukti hanya 1080p. */
+    private fun skorEmber(c: Calon): Int = when {
+        720 in c.kualitas -> 0
+        480 in c.kualitas -> 1
+        c.kualitas.isEmpty() -> 2
+        1080 in c.kualitas -> 3
+        else -> 4
+    }
+
     /** Pintu cepat: ukuran nyata menang (<= 1 dtk); belum terukur
      *  memakai daftar tetap. Keluarga gudang tetap vidtube+megaplay. */
     private fun pintuCepat(penyedia: String): Boolean {
@@ -513,6 +527,7 @@ object Sumber {
             val siap = daftar.distinctBy { it.url }
                 .filter { it.bersih && it.selaras && !it.dub }
                 .sortedWith(compareBy<Calon> { it.subMenempel }
+                    .thenBy { skorEmber(it) }
                     .thenBy { urutanPintu(it.penyedia) }
                     .thenBy { it.cadangan })
             if (siap.isNotEmpty()) {
@@ -806,6 +821,7 @@ object Sumber {
             val urutValidasi = unik.sortedWith(
                 compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                     .thenBy { it.subMenempel }
+                    .thenBy { skorEmber(it) }
                     .thenBy { urutanPintu(it.penyedia) }
                     .thenBy { it.cadangan })
             val tugas = urutValidasi.map { c -> lingkupValidasi.async {
@@ -849,6 +865,7 @@ object Sumber {
         val urut = lolos.sortedWith(
             compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                 .thenBy { it.subMenempel }
+                .thenBy { skorEmber(it) }
                 .thenBy { urutanPintu(it.penyedia) }
                 .thenBy { it.cadangan }.thenBy { it.cepatMs })
         // Sisa calon bersih belum tervalidasi ikut antrean ganti-jalur
@@ -859,6 +876,7 @@ object Sumber {
             val perPenyedia = daftar.groupBy { keluarga(it.penyedia) }.values.map { grup ->
                 grup.sortedWith(compareBy<Calon> { it.dub }.thenBy { !it.selaras }
                     .thenBy { it.subMenempel }
+                    .thenBy { skorEmber(it) }
                     .thenBy { urutanPintu(it.penyedia) }
                     .thenBy { it.cadangan })
                     .toMutableList()
@@ -1351,15 +1369,19 @@ object Sumber {
      *  playlist masuk cache server) selagi penonton di Detail.
      *  Lepas-tangan: gagal diam, pra-ambil HP tetap jalan. */
     fun hangatkanServer(id: Int, episode: Int) {
-        val basis = Katalog.daftarPenyiap.firstOrNull() ?: return
-        lingkupBersama.launch(Dispatchers.IO) {
-            runCatching {
-                Katalog.http.newBuilder()
-                    .callTimeout(20, TimeUnit.SECONDS).build()
-                    .newCall(Request.Builder()
-                        .url("$basis/hangatkan?daftar=$id:$episode,$id:${episode + 1}")
-                        .header("User-Agent", UA).build())
-                    .execute().use { it.body?.string() }
+        // Segmen-cepat: SEMUA penyiap dihangatkan paralel, bukan
+        // utama saja. Balapan putar bisa dimenangkan cadangan;
+        // cadangan dingin = playlist+segmen ambil hulu lagi.
+        for (basis in Katalog.daftarPenyiap) {
+            lingkupBersama.launch(Dispatchers.IO) {
+                runCatching {
+                    Katalog.http.newBuilder()
+                        .callTimeout(20, TimeUnit.SECONDS).build()
+                        .newCall(Request.Builder()
+                            .url("$basis/hangatkan?daftar=$id:$episode,$id:${episode + 1}")
+                            .header("User-Agent", UA).build())
+                        .execute().use { it.body?.string() }
+                }
             }
         }
     }
@@ -2526,6 +2548,7 @@ object Sumber {
     }
 
 }
+
 
 
 
