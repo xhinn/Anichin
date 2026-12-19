@@ -550,7 +550,7 @@ object Sumber {
                         c -> c.bersih && c.selaras && !c.dub }
                     if (selarasSaja.isNotEmpty()) {
                         kirimPertama(selarasSaja)
-                        return@withContext selarasSaja }
+                        return@withContext it.second }
                     // Cache tanpa selaras: buang, cari segar.
                     cacheCalon.remove(kunciCache) }
         }
@@ -793,7 +793,7 @@ object Sumber {
         // Tanpa keduanya, gagal jujur, jangan putar stream bersub
         // menempel di bawah overlay Indonesia.
         // Fail-closed: antrean putar/ganti-jalur hanya selaras.
-        val unik = semuaUnik.filter { it.bersih && it.selaras && !it.dub }
+        val unik = semuaUnik.filter { it.bersih && (it.selaras || it.dub) }
         // Balapan sumber selesai tanpa calon selaras: calon bersih
         // yang ada langsung diputar, validasi segmen tidak menahan
         // frame pertama; gagal di pemutar = ganti jalur otomatis.
@@ -1443,7 +1443,7 @@ object Sumber {
                 donghua -> penyedia in bersihTambahan ||
                     alias in bersihTambahan
                 penyedia == "kickass" || penyedia == "kickassanime" -> true
-                else -> subs.any { it.lang == "en" || it.lang == "id" }
+                else -> c.optBoolean("dub") || subs.any { it.lang == "en" || it.lang == "id" }
             }
             if (!bersih) continue
             // Segmen lewat proksi server yang sama; tanda s + header h
@@ -1476,7 +1476,7 @@ object Sumber {
             mentah += Calon(urlPutar, referer,
                 c.optInt("tinggi").takeIf { it > 0 }?.let { "${it}p" } ?: "Sub",
                 tinggi = c.optInt("tinggi"), kualitas = kualitas,
-                subs = subsPemutar, dub = false, headers = headers,
+                subs = subsPemutar, dub = c.optBoolean("dub"), headers = headers,
                 penyedia = penyedia, server = server, bersih = true,
                 cadangan = true, selaras = c.optBoolean("selaras"),
                 geserSubMs = c.optLong("geserSubMs"),
@@ -2526,6 +2526,7 @@ object Sumber {
     }
 
 }
+
 
 
 
