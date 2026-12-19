@@ -173,15 +173,15 @@ object DebugWaktu {
 @Composable
 fun PanelDebugWaktu(modifier: Modifier = Modifier) {
     if (!DebugWaktu.AKTIF) return
-    var tampil by remember { mutableStateOf(true) }
+    var tampil by remember { mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(8.dp))
-        .background(Color(0xCC000000))
+        .background(Color(0xB3000000))
         .clickable { tampil = !tampil }
-        .padding(horizontal = 8.dp, vertical = 6.dp)) {
+        .padding(horizontal = 8.dp, vertical = 4.dp)) {
         Text(
             if (tampil) DebugWaktu.baris().joinToString("\n")
             else "DEBUG",
-            color = Color(0xFF7CFC9A), fontSize = 10.sp,
-            lineHeight = 13.sp, fontFamily = FontFamily.Monospace)
+            color = Color(0xFF7CFC9A), fontSize = 9.sp,
+            lineHeight = 12.sp, fontFamily = FontFamily.Monospace)
     }
 }
