@@ -390,12 +390,13 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // Meter bersama: ABR membaca estimasi jaringan yang sama
             // dengan yang mengunduh segmen, bertahan antar-episode.
             .setBandwidthMeter(Sumber.meterBandwidth(ctx))
-            // Buffer siap 30-60 dtk, mulai sesudah 0,8 dtk buffer,
-            // lanjut sesudah macet 2,5 dtk: mulai tetap cepat, tapi
-            // bangkit dengan buffer terlalu tipis di jaringan yang
-            // baru terbukti lambat hanya menjadwalkan macet berikut.
+            // Segmen-cepat: buffer siap 30-60 dtk, mulai sesudah
+            // 0,25 dtk buffer (irisan pertama server ±128KB =
+            // ±0,3 dtk media; ambang lama 0,8 dtk memaksa menunggu
+            // irisan berikut sebelum frame), lanjut sesudah macet
+            // 1,0 dtk. Kualitas tetap 720p, tidak naik/turun sendiri.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(30_000, 60_000, 800, 2_500)
+                .setBufferDurationsMs(30_000, 60_000, 250, 1_000)
                 // Utamakan durasi buffer daripada ukuran byte: di 4G
                 // naik-turun kualitas varian berubah, target waktu
                 // buffer tetap tercapai (fitur Media3 terbuka).
@@ -1853,6 +1854,7 @@ private fun bersihSinopsisPutar(s: String): String =
         .replace(Regex("""\s*\[Written by [^\]]*]"""), "")
         .replace(Regex("""\s*\((Source|Sumber):[^)]*\)"""), "")
         .trim()
+
 
 
 
