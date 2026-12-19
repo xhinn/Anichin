@@ -257,7 +257,7 @@ private fun KartuCari(j: Judul, onKlik: () -> Unit) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(10.dp)).background(KremGelap)) {
             Gambar(j.poster, j.judul, Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop)
+                contentScale = ContentScale.Crop, cadangan = j.banner)
         }
         TeksKartu(j)
     }
@@ -342,7 +342,7 @@ fun LayarDaftarSaya(daftar: List<Judul>, tab: Int, onTab: (Int) -> Unit,
                             Gambar(j.poster, j.judul,
                                 Modifier.width(54.dp).aspectRatio(2f / 3f)
                                     .clip(RoundedCornerShape(6.dp)),
-                                contentScale = ContentScale.Crop)
+                                contentScale = ContentScale.Crop, cadangan = j.banner)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(j.judul, color = Putih, fontWeight = FontWeight.Bold,
@@ -367,7 +367,8 @@ private fun KartuMendatar(j: Judul, episode: Int, fraksi: Float,
             .clip(RoundedCornerShape(8.dp)).background(KremGelap)
             .clickable { onPutar() }) {
             Gambar(j.banner.ifBlank { j.poster }, j.judul,
-                Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                cadangan = j.poster)
             Box(Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape)
                 .background(Color(0x99000000)), Alignment.Center) {
                 Icon(Icons.Filled.PlayArrow, "Putar", tint = Putih,
@@ -560,3 +561,4 @@ private fun BarisNotif(judul: String, ket: String, nilai: Boolean,
             uncheckedThumbColor = Putih, uncheckedTrackColor = Garis))
     }
 }
+
