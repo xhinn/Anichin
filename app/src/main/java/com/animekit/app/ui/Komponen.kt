@@ -88,31 +88,40 @@ fun KartuPoster(judul: Judul, peringkat: Int = 0, lebar: Int = 132,
                 modifier = Modifier.offset(x = 6.dp, y = 6.dp))
             Column(Modifier.width(lebar.dp)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(8.dp)).background(KremGelap)) {
+                    .clip(RoundedCornerShape(10.dp)).background(KremGelap)) {
                     Gambar(judul.poster, judul.judul, Modifier.matchParentSize(),
                         contentScale = ContentScale.Crop)
                     if (lencana != null) Lencana(lencana,
                         Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(judul.judul, color = Putih, fontSize = 14.sp, lineHeight = 18.sp,
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                TeksKartu(judul)
             }
         }
         return
     }
     Column(Modifier.width(lebar.dp).clickable { onKlik() }) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(8.dp)).background(KremGelap)) {
+            .clip(RoundedCornerShape(10.dp)).background(KremGelap)) {
             Gambar(judul.poster, judul.judul, Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop)
             if (lencana != null) Lencana(lencana,
                 Modifier.align(Alignment.TopStart).padding(6.dp))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(judul.judul, color = Putih, fontSize = 14.sp, lineHeight = 18.sp,
-            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        TeksKartu(judul)
     }
+}
+
+/** Teks di bawah poster, sama di seluruh aplikasi: judul 1 baris + tahun · format. */
+@Composable
+fun TeksKartu(j: Judul) {
+    Spacer(Modifier.height(8.dp))
+    Text(j.judul, color = Putih, fontSize = 13.sp, lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val meta = listOfNotNull(j.tahun.takeIf { it > 0 }?.toString(),
+        j.format.takeIf { it.isNotBlank() }?.let { com.animekit.app.data.labelFormat(it) })
+        .joinToString(" · ")
+    if (meta.isNotEmpty()) Text(meta, color = Color(0xFF8E8E95), fontSize = 12.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
 }
 
 /** Ruang kosong bawah daftar. Scaffold sudah memberi inset menu bawah + navigasi sistem. */
