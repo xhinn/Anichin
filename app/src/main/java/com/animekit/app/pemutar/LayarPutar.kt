@@ -298,11 +298,19 @@ fun LayarPutar(judul: Judul, episode: Int, onKembali: () -> Unit, onEpisode: (In
 private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<Boolean>,
                      onKembali: () -> Unit, onEpisode: (Int) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var calon by remember { mutableStateOf<List<Calon>>(emptyList()) }
     var indeks by remember { mutableIntStateOf(0) }
     var memuat by remember { mutableStateOf(true) }
     var gagal by remember { mutableStateOf(false) }
+    // Galat tak terduga di korutin (jaringan, sumber berubah) tidak boleh
+    // mematikan aplikasi: tampilkan layar galat + Coba lagi, catat ke Logcat.
+    val scope = rememberCoroutineScope {
+        kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            android.util.Log.e("AnimekitPutar", "galat korutin", e)
+            com.animekit.app.data.LaporanGalat.catat("pemutar: galat korutin", e)
+            gagal = true; memuat = false
+        }
+    }
     var subId by remember { mutableStateOf<String?>(null) }
     var pilihanSub by remember { mutableStateOf("id") }
     var panel by remember { mutableStateOf(false) }
@@ -431,6 +439,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     val siklus = (ctx.cariActivity() as? ComponentActivity)?.lifecycle
 
     fun siapkan(c: Calon, posisiAwal: Long) {
+      try {
+        com.animekit.app.data.LaporanGalat.jejak("siapkan penyedia=${c.penyedia} selaras=${c.selaras} " +
+            "bersih=${c.bersih} mp4=${c.url.contains(".mp4")}")
         // FAIL-CLOSED: calon selaras=false tidak pernah prepare.
         if (!c.selaras) {
             val berikut = calon.withIndex().firstOrNull {
@@ -438,7 +449,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             if (berikut != null) {
                 indeks = berikut.index
                 siapkan(berikut.value, posisiAwal)
-            } else { gagal = true; memuat = false }
+            } else {
+                gagal = true; memuat = false
+                com.animekit.app.data.LaporanGalat.kejadian("pemutar: tak ada calon selaras", "id=${judul.id} ep=$episode")
+            }
             return
         }
         val subs = mutableListOf<MediaItem.SubtitleConfiguration>()
@@ -527,6 +541,11 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
         player.prepare()
         player.playWhenReady = siklus?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
         bingkai = false; sudahKunciAwal = false; sudahSentakAwal = false
+      } catch (e: Exception) {
+        android.util.Log.e("AnimekitPutar", "siapkan gagal", e)
+        com.animekit.app.data.LaporanGalat.catat("pemutar: siapkan() gagal", e)
+        gagal = true; memuat = false
+      }
     }
 
     // lompatKeluarga: macet/error wajib lompat ke keluarga gudang
@@ -608,7 +627,10 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                         calon = calon + baru.filter { c -> calon.none { it.url == c.url } }
                 } else {
                     memuat = false
-                    if (baru.isEmpty()) gagal = true
+                    if (baru.isEmpty()) {
+                        gagal = true
+                        com.animekit.app.data.LaporanGalat.kejadian("pemutar: semua sumber habis (cari ulang kosong)", "id=${judul.id} ep=$episode")
+                    }
                     else { calon = Simpanan.urutSehat(ctx, baru); indeks = 0; siapkan(calon[0], posisi) }
                 }
             }
@@ -660,7 +682,9 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
     }
 
     LaunchedEffect(judul.id, episode) {
+      try {
         DebugWaktu.masuk(judul.id, episode) // DEBUG-WAKTU
+        com.animekit.app.data.LaporanGalat.jejak("pemutar mulai id=${judul.id} ep=$episode")
         memuat = true; gagal = false; indeks = 0
         // Posisi tersimpan + durasi katalog tampil seketika, bukan 0:00/0:00.
         posisi = Simpanan.progresJudul(ctx, judul.id)
@@ -726,13 +750,22 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
             // Jalur kini tidak diganggu; cadangan penuh antre di belakang.
             if (daftarPenuh.isNotEmpty())
                 calon = calon + daftarPenuh.filter { c -> calon.none { it.url == c.url } }
-        } else if (daftarPenuh.isEmpty()) { gagal = true; memuat = false }
+        } else if (daftarPenuh.isEmpty()) {
+            gagal = true; memuat = false
+            com.animekit.app.data.LaporanGalat.kejadian("pemutar: tidak ada sumber sama sekali", "id=${judul.id} ep=$episode")
+        }
         else {
             calon = daftarPenuh
             DebugWaktu.calonTiba(calon[0].penyedia, calon[0].selaras) // DEBUG-WAKTU
             siapkan(calon[0], awal)
             memuat = false
         }
+      } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        android.util.Log.e("AnimekitPutar", "muat gagal", e)
+        com.animekit.app.data.LaporanGalat.catat("pemutar: muat sumber gagal", e)
+        gagal = true; memuat = false
+      }
     }
 
     // Kerja latar (probe kualitas, cari sumber lengkap, pra-ambil
@@ -918,6 +951,8 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                com.animekit.app.data.LaporanGalat.jejak("galat video ${error.errorCodeName} " +
+                    "penyedia=${calon.getOrNull(indeks)?.penyedia}")
                 android.util.Log.e("AnimekitPutar",
                     "gagal calon=$indeks kode=${error.errorCodeName} " +
                     "penyedia=${calon.getOrNull(indeks)?.penyedia}")
@@ -1046,6 +1081,7 @@ private fun IsiPutar(judul: Judul, episode: Int, layarPenuhState: MutableState<B
                 totalTanpaBingkai += 500
                 if (totalTanpaBingkai >= 45000) {
                     totalTanpaBingkai = 0; gagal = true; memuat = false
+                    com.animekit.app.data.LaporanGalat.kejadian("pemutar: 45 dtk tanpa frame pertama", "id=${judul.id} ep=$episode")
                 }
             } else if (bingkai) totalTanpaBingkai = 0
             posisiTerakhir = posisi
@@ -1795,7 +1831,7 @@ private fun PanelEpisode(judul: Judul, episode: Int, layarPenuh: Boolean,
                             fontSize = uk.teksKartu, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                         if (judul.durasiDetik > 0) Text("${judul.durasiDetik / 60} mnt",
-                            color = AbuPutar, fontSize = (uk.teksKartu.value - 3).sp,
+                            color = AbuPutar, fontSize = uk.teksKartu - 3.sp,
                             modifier = Modifier.padding(top = 2.dp))
                     }
                 }
