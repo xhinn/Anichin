@@ -431,7 +431,7 @@ object Sumber {
                             val hasil: Deferred<List<Calon>>)
     private val berjalan = mutableMapOf<String, Pencarian>()
     // Lingkup seumur proses: pindah layar tidak membatalkan pencarian.
-    private val lingkupBersama = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val lingkupBersama = CoroutineScope(Dispatchers.IO + SupervisorJob() + LaporanGalat.penangkap)
 
     /**
      * Pencarian yang sama dan masih berjalan dipakai bersama: Putar yang
@@ -583,7 +583,7 @@ object Sumber {
         // menunggu yang paling lambat. Tugas sumber jalan di lingkup
         // sendiri supaya yang lambat benar-benar bisa ditinggal;
         // permintaan sisanya selesai sendiri di latar (timeout HTTP).
-        val lingkupSumber = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val lingkupSumber = CoroutineScope(Dispatchers.IO + SupervisorJob() + LaporanGalat.penangkap)
         val mentah = try {
             val utama = lingkupSumber.async {
                 // HANYA SERVER: ambil langsung dimatikan.
@@ -799,7 +799,7 @@ object Sumber {
         // frame pertama; gagal di pemutar = ganti jalur otomatis.
         kirimPertama(unik)
         // Balapan validasi: ambil yang lolos duluan, jangan tunggu yang lambat/mati.
-        val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val lingkupValidasi = CoroutineScope(Dispatchers.IO + SupervisorJob() + LaporanGalat.penangkap)
         val lolos = try {
             val kanal = Channel<Calon>(Channel.UNLIMITED)
             val izinValidasi = Semaphore(6)
@@ -2461,7 +2461,7 @@ object Sumber {
         if (ctx != null) { konteks = ctx.applicationContext; siapkanCache(ctx) }
         // Sub Indonesia + calon dicari paralel selagi penonton di
         // Detail: sub tidak memblokir pintu cepat.
-        val lingkupPra = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val lingkupPra = CoroutineScope(Dispatchers.IO + SupervisorJob() + LaporanGalat.penangkap)
         lingkupPra.async { runCatching { Katalog.subIndonesia(id, episode) } }
         // Hangatkan playlist+segmen sejak calon bersih+selaras
         // pertama tiba, jangan tunggu daftar penuh calon()
