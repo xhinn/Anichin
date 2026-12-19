@@ -611,7 +611,7 @@ private fun VideoIntip(j: Judul, aktif: Boolean, onKetuk: () -> Unit) {
                 .setBufferDurationsMs(8_000, 16_000, 600, 1_500)
                 .setPrioritizeTimeOverSizeThresholds(true).build())
             .build().apply {
-                volume = 0f
+                volume = 1f
                 repeatMode = Player.REPEAT_MODE_ONE
             }
     }
