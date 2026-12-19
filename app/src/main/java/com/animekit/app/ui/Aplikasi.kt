@@ -223,11 +223,18 @@ private class DataBeranda(
     val rilisan: List<Judul>, val dicari: List<Judul>,
 )
 
-/** URL gambar unggulan resolusi tinggi: TMDB w1280 (tajam di HP, tidak
- *  seberat original), poster MAL versi large, AniList extraLarge. */
+/** URL gambar unggulan resolusi tinggi.
+ *  Hero potret memotong gambar lanskap: yang menentukan tajam adalah
+ *  tinggi piksel sumber, jadi pakai versi original, bukan w1280.
+ *  Kitsu "large" adalah potongan ultra-lebar 3360x800 hasil perbesaran:
+ *  crop potret hanya mengambil tengahnya (logo raksasa, buram), jadi
+ *  pakai "original" 16:9 yang fokusnya utuh. Bila original tidak ada
+ *  (404), Gambar otomatis jatuh ke URL katalog lewat parameter cadangan. */
 private fun gambarUnggulan(url: String): String = when {
     "image.tmdb.org/t/p/" in url ->
-        url.replace(Regex("""/t/p/(original|w\d+)/"""), "/t/p/w1280/")
+        url.replace(Regex("""/t/p/(original|w\d+)/"""), "/t/p/original/")
+    "media.kitsu.app/anime/cover_images/" in url && url.endsWith("/large.jpg") ->
+        url.removeSuffix("/large.jpg") + "/original.jpg"
     "cdn.myanimelist.net" in url && url.endsWith(".jpg") ->
         url.removeSuffix(".jpg") + "l.jpg"
     "s4.anilist.co" in url -> url.replace("/medium/", "/extraLarge/")
@@ -401,12 +408,16 @@ private fun HeroAnimekit(unggulan: List<Judul>,
         delay(6000)
         status.animateScrollToPage((status.settledPage + 1) % unggulan.size)
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(0.68f).background(Hitam)) {
-        HorizontalPager(status, Modifier.fillMaxSize()) { i ->
+    // Rasio 0,78 (bukan 0,68): crop potret tidak memperbesar gambar
+    // lanskap berlebihan, fokus tengah tetap utuh dan lebih tajam.
+    Box(Modifier.fillMaxWidth().aspectRatio(0.78f).background(Hitam)) {
+        HorizontalPager(status, Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1) { i ->
             val j = unggulan[i]
             Box(Modifier.fillMaxSize().clickable { onDetail(j) }) {
                 Gambar(gambarUnggulan(j.banner.ifBlank { j.poster }), j.judul,
-                    Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                    cadangan = j.banner.ifBlank { j.poster })
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x59000000), 0.45f to Color.Transparent,
                     0.78f to Color(0xCC0A0A0A), 1f to Hitam)))
@@ -545,6 +556,7 @@ private fun LayarIntip(daftar: List<Judul>, onDetail: (Judul) -> Unit,
         }
     }
 }
+
 
 
 
